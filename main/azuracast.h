@@ -17,5 +17,6 @@ void azuracast_init(void);
 
 size_t azuracast_station_count(void);
 const azuracast_station_t *azuracast_station_at(size_t index);
+bool azuracast_catalog_ready(void);
 
 #endif
