@@ -6,6 +6,7 @@ idf_component_register(
         "wifi.c"
         "azuracast.c"
         "ui.c"
+        "lms.c"
     INCLUDE_DIRS "."
     PRIV_REQUIRES
         esp_wifi
