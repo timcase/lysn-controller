@@ -3,6 +3,7 @@
 
 #include <string.h>
 #include <stdlib.h>
+#include <stdatomic.h>
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -16,6 +17,10 @@
 #define RESPONSE_CAPACITY (128 * 1024)
 
 static const char *TAG = "lysn_azuracast";
+
+static azuracast_station_t stations[AZURACAST_MAX_STATIONS];
+static size_t station_count = 0;
+static atomic_bool catalog_ready = false;
 
 typedef struct {
     char *data;
@@ -45,7 +50,7 @@ static esp_err_t http_event_handler(esp_http_client_event_t *event)
     return ESP_OK;
 }
 
-static void print_stations(const char *json)
+static void parse_stations(const char *json)
 {
     cJSON *root = cJSON_Parse(json);
 
@@ -55,27 +60,57 @@ static void print_stations(const char *json)
         return;
     }
 
+    station_count = 0;
+
     cJSON *entry;
 
     cJSON_ArrayForEach(entry, root) {
+        if (station_count >= AZURACAST_MAX_STATIONS) {
+            ESP_LOGW(TAG, "Station capacity reached");
+            break;
+        }
+
         cJSON *station = cJSON_GetObjectItemCaseSensitive(entry, "station");
 
         cJSON *id = cJSON_GetObjectItemCaseSensitive(station, "id");
         cJSON *name = cJSON_GetObjectItemCaseSensitive(station, "name");
+        cJSON *shortcode = cJSON_GetObjectItemCaseSensitive(station, "shortcode");
         cJSON *url = cJSON_GetObjectItemCaseSensitive(station, "listen_url");
 
-        if (cJSON_IsNumber(id) &&
-            cJSON_IsString(name) &&
-            cJSON_IsString(url)) {
-
-            ESP_LOGI(TAG, "[%d] %s: %s",
-                     id->valueint,
-                     name->valuestring,
-                     url->valuestring);
+        if (!cJSON_IsNumber(id) ||
+            !cJSON_IsString(name) ||
+            !cJSON_IsString(shortcode) ||
+            !cJSON_IsString(url)) {
+            continue;
         }
+
+        azuracast_station_t *item = &stations[station_count];
+
+        if (strlen(name->valuestring) >= sizeof(item->name) ||
+            strlen(shortcode->valuestring) >= sizeof(item->shortcode) ||
+            strlen(url->valuestring) >= sizeof(item->listen_url)) {
+            ESP_LOGW(TAG, "Station fields exceed capacity");
+            continue;
+        }
+
+        item->id = id->valueint;
+
+        strlcpy(item->name, name->valuestring, sizeof(item->name));
+        strlcpy(item->shortcode, shortcode->valuestring, sizeof(item->shortcode));
+        strlcpy(item->listen_url, url->valuestring, sizeof(item->listen_url));
+
+        station_count++;
+
+        ESP_LOGI(TAG, "[%d] %s: %s",
+                 item->id,
+                 item->name,
+                 item->listen_url);
     }
 
     cJSON_Delete(root);
+
+    ESP_LOGI(TAG, "Loaded %zu stations", station_count);
+    atomic_store(&catalog_ready, true);
 }
 
 static void azuracast_task(void *arg)
@@ -122,7 +157,7 @@ static void azuracast_task(void *arg)
                      esp_http_client_get_status_code(client));
         } else {
             ESP_LOGI(TAG, "Received %zu bytes", response.length);
-            print_stations(response.data);
+            parse_stations(response.data);
         }
 
         esp_http_client_cleanup(client);
@@ -146,4 +181,23 @@ void azuracast_init(void)
 
         ESP_LOGE(TAG, "Unable to create AzuraCast task");
     }
+}
+
+size_t azuracast_station_count(void)
+{
+    return station_count;
+}
+
+const azuracast_station_t *azuracast_station_at(size_t index)
+{
+    if (index >= station_count) {
+        return NULL;
+    }
+
+    return &stations[index];
+}
+
+bool azuracast_catalog_ready(void)
+{
+    return atomic_load(&catalog_ready);
 }
