@@ -1,6 +1,16 @@
 idf_component_register(
-    SRCS "waveshare_rgb_lcd_port.c" "main.c" "lvgl_port.c"
-    INCLUDE_DIRS ".")
+    SRCS
+        "waveshare_rgb_lcd_port.c"
+        "lvgl_port.c"
+        "main.c"
+        "wifi.c"
+    INCLUDE_DIRS "."
+    PRIV_REQUIRES
+        esp_wifi
+        esp_event
+        esp_netif
+        nvs_flash
+)
 
 idf_component_get_property(lvgl_lib lvgl__lvgl COMPONENT_LIB)
 target_compile_options(${lvgl_lib} PRIVATE -Wno-format)
