@@ -6,8 +6,14 @@
 #include "esp_netif.h"
 #include "esp_log.h"
 #include "nvs_flash.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/event_groups.h"
 
 static const char *TAG = "lysn_wifi";
+
+#define WIFI_CONNECTED_BIT BIT0
+
+static EventGroupHandle_t wifi_event_group;
 
 static void wifi_event_handler(
     void *arg,
@@ -23,6 +29,8 @@ static void wifi_event_handler(
     } else if (event_base == WIFI_EVENT &&
                event_id == WIFI_EVENT_STA_DISCONNECTED) {
 
+        xEventGroupClearBits(wifi_event_group, WIFI_CONNECTED_BIT);
+
         ESP_LOGW(TAG, "Disconnected, reconnecting");
         esp_wifi_connect();
 
@@ -33,11 +41,14 @@ static void wifi_event_handler(
 
         ESP_LOGI(TAG, "Connected: " IPSTR,
                  IP2STR(&event->ip_info.ip));
+        xEventGroupSetBits(wifi_event_group, WIFI_CONNECTED_BIT);
     }
 }
 
 void wifi_init(void)
 {
+    wifi_event_group = xEventGroupCreate();
+    configASSERT(wifi_event_group != NULL);
     esp_err_t ret = nvs_flash_init();
 
     if (ret == ESP_ERR_NVS_NO_FREE_PAGES ||
@@ -79,4 +90,15 @@ void wifi_init(void)
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wifi_config));
     ESP_ERROR_CHECK(esp_wifi_start());
+}
+
+void wifi_wait_connected(void)
+{
+    xEventGroupWaitBits(
+        wifi_event_group,
+        WIFI_CONNECTED_BIT,
+        pdFALSE,
+        pdTRUE,
+        portMAX_DELAY
+    );
 }
