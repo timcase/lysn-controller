@@ -3,6 +3,7 @@
 #include "waveshare_rgb_lcd_port.h"
 #include "lms.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include <string.h>
 
 static lv_obj_t *loading_label;
@@ -16,6 +17,8 @@ static lv_obj_t *mute_label;
 static lv_obj_t *artist_label;
 static lv_obj_t *title_label;
 static lv_obj_t *album_label;
+static lv_obj_t *progress_bar;
+static lv_obj_t *progress_label;
 
 static void station_clicked_cb(lv_event_t *event)
 {
@@ -140,6 +143,16 @@ static void create_status_panel(void)
   lv_label_set_long_mode(album_label, LV_LABEL_LONG_DOT);
   lv_label_set_text(album_label, "Album: Unknown");
   lv_obj_align(album_label, LV_ALIGN_TOP_LEFT, 400, 440);
+
+  progress_bar = lv_bar_create(lv_scr_act());
+  lv_obj_set_size(progress_bar, 360, 12);
+  lv_obj_align(progress_bar, LV_ALIGN_TOP_LEFT, 20, 380);
+  lv_bar_set_range(progress_bar, 0, 100);
+  lv_bar_set_value(progress_bar, 0, LV_ANIM_OFF);
+
+  progress_label = lv_label_create(lv_scr_act());
+  lv_label_set_text(progress_label, "0:00 / 0:00");
+  lv_obj_align(progress_label, LV_ALIGN_TOP_LEFT, 20, 405);
 }
 
 static void status_timer_cb(lv_timer_t *timer)
@@ -233,7 +246,26 @@ static void status_timer_cb(lv_timer_t *timer)
       lv_label_set_text(artist_label, "Artist: Unknown");
       lv_label_set_text(title_label, "Title: Unknown");
       lv_label_set_text(album_label, "Album: Unknown");
+      lv_bar_set_value(progress_bar, 0, LV_ANIM_OFF);
+      lv_label_set_text(progress_label, "--:-- / --:--");
   }
+
+  int duration = np.duration > 0 ? np.duration : 0;
+  int64_t delta_us = esp_timer_get_time() - np.fetched_at_us;
+  int delta_seconds = (int)(delta_us / 1000000);
+
+  int elapsed = LV_CLAMP(0, np.elapsed + delta_seconds, duration);
+
+  int progress = duration > 0
+      ? (int)((int64_t)elapsed * 100 / duration)
+      : 0;
+
+  lv_bar_set_value(progress_bar, progress, LV_ANIM_OFF);
+
+  lv_label_set_text_fmt(progress_label,
+      "%d:%02d / %d:%02d",
+      elapsed / 60, elapsed % 60,
+      duration / 60, duration % 60);
 }
 
 static void catalog_timer_cb(lv_timer_t *timer)

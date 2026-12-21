@@ -3,6 +3,7 @@
 
 #include <stddef.h>
 #include <stdbool.h>
+#include <stdint.h>
 
 #define AZURACAST_MAX_STATIONS 32
 
@@ -26,6 +27,7 @@ typedef struct {
     int duration;
     int elapsed;
     int remaining;
+    int64_t fetched_at_us;
 } azuracast_now_playing_t;
 
 bool azuracast_catalog_ready(void);

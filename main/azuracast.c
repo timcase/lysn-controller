@@ -12,6 +12,7 @@
 #include "esp_crt_bundle.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "cJSON.h"
 
 
@@ -149,6 +150,7 @@ static void parse_now_playing(const char *json)
         item->duration = get_json_int(np, "duration");
         item->elapsed = get_json_int(np, "elapsed");
         item->remaining = get_json_int(np, "remaining");
+        item->fetched_at_us = esp_timer_get_time();
 
         count++;
     }
