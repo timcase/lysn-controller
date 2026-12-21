@@ -7,6 +7,8 @@ void lms_init(void);
 bool lms_player_ready(void);
 const char *lms_player_id(void);
 bool lms_play_url(const char *url);
+bool lms_play(void);
+bool lms_stop(void);
 
 typedef enum {
     LMS_MODE_UNKNOWN,

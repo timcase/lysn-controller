@@ -26,12 +26,14 @@ static atomic_bool player_ready = false;
 #define LMS_URL_CAPACITY 256
 
 typedef enum {
-    LMS_COMMAND_PLAY_URL,
+  LMS_COMMAND_PLAY_URL,
+  LMS_COMMAND_PLAY,
+  LMS_COMMAND_STOP,
 } lms_command_type_t;
 
 typedef struct {
-    lms_command_type_t type;
-    char url[LMS_URL_CAPACITY];
+  lms_command_type_t type;
+  char url[LMS_URL_CAPACITY];
 } lms_command_t;
 
 static QueueHandle_t command_queue;
@@ -44,332 +46,368 @@ static bool status_valid = false;
 
 
 typedef struct {
-    char data[RESPONSE_CAPACITY];
-    size_t length;
-    bool overflow;
+  char data[RESPONSE_CAPACITY];
+  size_t length;
+  bool overflow;
 } response_t;
 
 static esp_err_t http_event_handler(esp_http_client_event_t *event)
 {
-    response_t *response = event->user_data;
+  response_t *response = event->user_data;
 
-    if (event->event_id == HTTP_EVENT_ON_DATA) {
-        if (response->overflow ||
-            response->length + event->data_len >= RESPONSE_CAPACITY) {
-            response->overflow = true;
-            return ESP_FAIL;
-        }
-
-        memcpy(response->data + response->length,
-               event->data,
-               event->data_len);
-
-        response->length += event->data_len;
-        response->data[response->length] = '\0';
+  if (event->event_id == HTTP_EVENT_ON_DATA) {
+    if (response->overflow ||
+        response->length + event->data_len >= RESPONSE_CAPACITY) {
+      response->overflow = true;
+      return ESP_FAIL;
     }
 
-    return ESP_OK;
+    memcpy(response->data + response->length,
+        event->data,
+        event->data_len);
+
+    response->length += event->data_len;
+    response->data[response->length] = '\0';
+  }
+
+  return ESP_OK;
 }
 
 static cJSON *lms_request(const char *body)
 {
-    response_t *response = calloc(1, sizeof(response_t));
+  response_t *response = calloc(1, sizeof(response_t));
 
-    if (response == NULL) {
-        ESP_LOGE(TAG, "Unable to allocate response buffer");
-        return NULL;
+  if (response == NULL) {
+    ESP_LOGE(TAG, "Unable to allocate response buffer");
+    return NULL;
+  }
+
+  esp_http_client_config_t config = {
+    .url = LMS_URL,
+    .method = HTTP_METHOD_POST,
+    .event_handler = http_event_handler,
+    .user_data = response,
+    .timeout_ms = 5000,
+  };
+
+  esp_http_client_handle_t client =
+    esp_http_client_init(&config);
+
+  cJSON *root = NULL;
+
+  if (client != NULL) {
+    esp_http_client_set_header(
+        client, "Content-Type", "application/json");
+
+    esp_http_client_set_post_field(
+        client, body, strlen(body));
+
+    esp_err_t err = esp_http_client_perform(client);
+
+    if (response->overflow) {
+      ESP_LOGE(TAG, "Response exceeds buffer capacity");
+    } else if (err != ESP_OK) {
+      ESP_LOGE(TAG, "Request failed: %s",
+          esp_err_to_name(err));
+    } else if (esp_http_client_get_status_code(client) != 200) {
+      ESP_LOGE(TAG, "HTTP status: %d",
+          esp_http_client_get_status_code(client));
+    } else {
+      root = cJSON_Parse(response->data);
+
+      if (root == NULL) {
+        ESP_LOGE(TAG, "Invalid JSON response");
+      }
     }
 
-    esp_http_client_config_t config = {
-        .url = LMS_URL,
-        .method = HTTP_METHOD_POST,
-        .event_handler = http_event_handler,
-        .user_data = response,
-        .timeout_ms = 5000,
-    };
+    esp_http_client_cleanup(client);
+  }
 
-    esp_http_client_handle_t client =
-        esp_http_client_init(&config);
+  free(response);
 
-    cJSON *root = NULL;
-
-    if (client != NULL) {
-        esp_http_client_set_header(
-            client, "Content-Type", "application/json");
-
-        esp_http_client_set_post_field(
-            client, body, strlen(body));
-
-        esp_err_t err = esp_http_client_perform(client);
-
-        if (response->overflow) {
-            ESP_LOGE(TAG, "Response exceeds buffer capacity");
-        } else if (err != ESP_OK) {
-            ESP_LOGE(TAG, "Request failed: %s",
-                     esp_err_to_name(err));
-        } else if (esp_http_client_get_status_code(client) != 200) {
-            ESP_LOGE(TAG, "HTTP status: %d",
-                     esp_http_client_get_status_code(client));
-        } else {
-            root = cJSON_Parse(response->data);
-
-            if (root == NULL) {
-                ESP_LOGE(TAG, "Invalid JSON response");
-            }
-        }
-
-        esp_http_client_cleanup(client);
-    }
-
-    free(response);
-
-    return root;
+  return root;
 }
 
 static void discover_player(void)
 {
-    const char *body =
-        "{\"id\":1,\"method\":\"slim.request\","
-        "\"params\":[\"\",[\"players\",0,100]]}";
+  const char *body =
+    "{\"id\":1,\"method\":\"slim.request\","
+    "\"params\":[\"\",[\"players\",0,100]]}";
 
-    cJSON *root = lms_request(body);
+  cJSON *root = lms_request(body);
 
-    if (root == NULL) {
-        return;
-    }
+  if (root == NULL) {
+    return;
+  }
 
-    cJSON *result =
-        cJSON_GetObjectItemCaseSensitive(root, "result");
+  cJSON *result =
+    cJSON_GetObjectItemCaseSensitive(root, "result");
 
-    cJSON *players =
-        cJSON_GetObjectItemCaseSensitive(result, "players_loop");
+  cJSON *players =
+    cJSON_GetObjectItemCaseSensitive(result, "players_loop");
 
-    cJSON *player = cJSON_GetArrayItem(players, 0);
+  cJSON *player = cJSON_GetArrayItem(players, 0);
 
-    cJSON *id =
-        cJSON_GetObjectItemCaseSensitive(player, "playerid");
+  cJSON *id =
+    cJSON_GetObjectItemCaseSensitive(player, "playerid");
 
-    cJSON *name =
-        cJSON_GetObjectItemCaseSensitive(player, "name");
+  cJSON *name =
+    cJSON_GetObjectItemCaseSensitive(player, "name");
 
-    if (cJSON_IsString(id) &&
-        strlen(id->valuestring) < sizeof(player_id)) {
+  if (cJSON_IsString(id) &&
+      strlen(id->valuestring) < sizeof(player_id)) {
 
-        strlcpy(player_id, id->valuestring, sizeof(player_id));
+    strlcpy(player_id, id->valuestring, sizeof(player_id));
 
-        ESP_LOGI(TAG, "Discovered player: %s (%s)",
-                 cJSON_IsString(name) ? name->valuestring : "Unknown",
-                 player_id);
+    ESP_LOGI(TAG, "Discovered player: %s (%s)",
+        cJSON_IsString(name) ? name->valuestring : "Unknown",
+        player_id);
 
-        atomic_store(&player_ready, true);
-    } else {
-        ESP_LOGW(TAG, "No player discovered");
-    }
+    atomic_store(&player_ready, true);
+  } else {
+    ESP_LOGW(TAG, "No player discovered");
+  }
 
-    cJSON_Delete(root);
+  cJSON_Delete(root);
 }
 
 static void execute_play_url(const char *url)
 {
-    cJSON *request = cJSON_CreateObject();
+  cJSON *request = cJSON_CreateObject();
 
-    if (request == NULL) {
-        ESP_LOGE(TAG, "Unable to allocate JSON request");
-        return;
+  if (request == NULL) {
+    ESP_LOGE(TAG, "Unable to allocate JSON request");
+    return;
+  }
+
+  cJSON_AddNumberToObject(request, "id", 1);
+  cJSON_AddStringToObject(request, "method", "slim.request");
+
+  cJSON *params = cJSON_AddArrayToObject(request, "params");
+  cJSON_AddItemToArray(params, cJSON_CreateString(player_id));
+
+  cJSON *command = cJSON_CreateArray();
+  cJSON_AddItemToArray(params, command);
+
+  cJSON_AddItemToArray(command, cJSON_CreateString("playlist"));
+  cJSON_AddItemToArray(command, cJSON_CreateString("play"));
+  cJSON_AddItemToArray(command, cJSON_CreateString(url));
+
+  char *body = cJSON_PrintUnformatted(request);
+
+  if (body != NULL) {
+    ESP_LOGI(TAG, "Playing: %s", url);
+
+    cJSON *response = lms_request(body);
+
+    if (response != NULL) {
+      cJSON *error =
+        cJSON_GetObjectItemCaseSensitive(response, "error");
+
+      if (error != NULL && !cJSON_IsNull(error)) {
+        ESP_LOGE(TAG, "LMS rejected playback command");
+      } else {
+        ESP_LOGI(TAG, "Playback command accepted");
+      }
+
+      cJSON_Delete(response);
     }
 
-    cJSON_AddNumberToObject(request, "id", 1);
-    cJSON_AddStringToObject(request, "method", "slim.request");
+    cJSON_free(body);
+  }
 
-    cJSON *params = cJSON_AddArrayToObject(request, "params");
-    cJSON_AddItemToArray(params, cJSON_CreateString(player_id));
+  cJSON_Delete(request);
+}
 
-    cJSON *command = cJSON_CreateArray();
-    cJSON_AddItemToArray(params, command);
+static void execute_simple_command(const char *command)
+{
+  char body[256];
 
-    cJSON_AddItemToArray(command, cJSON_CreateString("playlist"));
-    cJSON_AddItemToArray(command, cJSON_CreateString("play"));
-    cJSON_AddItemToArray(command, cJSON_CreateString(url));
+  snprintf(body, sizeof(body),
+      "{\"id\":1,\"method\":\"slim.request\","
+      "\"params\":[\"%s\",[\"%s\"]]}",
+      player_id, command);
 
-    char *body = cJSON_PrintUnformatted(request);
+  cJSON *response = lms_request(body);
 
-    if (body != NULL) {
-        ESP_LOGI(TAG, "Playing: %s", url);
+  if (response == NULL) {
+    return;
+  }
 
-        cJSON *response = lms_request(body);
+  cJSON *error =
+    cJSON_GetObjectItemCaseSensitive(response, "error");
 
-        if (response != NULL) {
-            cJSON *error =
-                cJSON_GetObjectItemCaseSensitive(response, "error");
+  if (error != NULL && !cJSON_IsNull(error)) {
+    ESP_LOGE(TAG, "LMS rejected command: %s", command);
+  } else {
+    ESP_LOGI(TAG, "Command accepted: %s", command);
+  }
 
-            if (error != NULL && !cJSON_IsNull(error)) {
-                ESP_LOGE(TAG, "LMS rejected playback command");
-            } else {
-                ESP_LOGI(TAG, "Playback command accepted");
-            }
-
-            cJSON_Delete(response);
-        }
-
-        cJSON_free(body);
-    }
-
-    cJSON_Delete(request);
+  cJSON_Delete(response);
 }
 
 static void poll_status(void)
 {
-    char body[256];
+  char body[256];
 
-    snprintf(body, sizeof(body),
-             "{\"id\":1,\"method\":\"slim.request\","
-             "\"params\":[\"%s\",[\"status\",\"-\",1,\"tags:u\"]]}",
-             player_id);
+  snprintf(body, sizeof(body),
+      "{\"id\":1,\"method\":\"slim.request\","
+      "\"params\":[\"%s\",[\"status\",\"-\",1,\"tags:u\"]]}",
+      player_id);
 
-    cJSON *root = lms_request(body);
+  cJSON *root = lms_request(body);
 
-    if (root == NULL) {
-        return;
-    }
+  if (root == NULL) {
+    return;
+  }
 
-    cJSON *result =
-        cJSON_GetObjectItemCaseSensitive(root, "result");
+  cJSON *result =
+    cJSON_GetObjectItemCaseSensitive(root, "result");
 
-    if (!cJSON_IsObject(result)) {
-        cJSON_Delete(root);
-        return;
-    }
-
-    lms_status_t status = {
-        .mode = LMS_MODE_UNKNOWN,
-        .volume = -1,
-    };
-
-    cJSON *mode =
-        cJSON_GetObjectItemCaseSensitive(result, "mode");
-
-    if (cJSON_IsString(mode)) {
-        if (strcmp(mode->valuestring, "play") == 0) {
-            status.mode = LMS_MODE_PLAYING;
-        } else if (strcmp(mode->valuestring, "stop") == 0) {
-            status.mode = LMS_MODE_STOPPED;
-        } else if (strcmp(mode->valuestring, "pause") == 0) {
-            status.mode = LMS_MODE_PAUSED;
-        }
-    }
-
-    cJSON *volume =
-        cJSON_GetObjectItemCaseSensitive(result, "mixer volume");
-
-    if (cJSON_IsNumber(volume)) {
-        status.volume = volume->valueint;
-    }
-
-    cJSON *power =
-        cJSON_GetObjectItemCaseSensitive(result, "power");
-
-    status.powered = cJSON_IsNumber(power) &&
-                     power->valueint == 1;
-
-    cJSON *connected =
-        cJSON_GetObjectItemCaseSensitive(result, "player_connected");
-
-    status.connected = cJSON_IsNumber(connected) &&
-                       connected->valueint == 1;
-
-    cJSON *remote =
-        cJSON_GetObjectItemCaseSensitive(result, "remoteMeta");
-
-    cJSON *url =
-        cJSON_GetObjectItemCaseSensitive(remote, "url");
-
-    if (!cJSON_IsString(url)) {
-        cJSON *playlist =
-            cJSON_GetObjectItemCaseSensitive(result, "playlist_loop");
-
-        cJSON *track = cJSON_GetArrayItem(playlist, 0);
-
-        url = cJSON_GetObjectItemCaseSensitive(track, "url");
-    }
-
-    if (cJSON_IsString(url) &&
-        strlen(url->valuestring) < sizeof(status.url)) {
-        strlcpy(status.url, url->valuestring, sizeof(status.url));
-    }
-
+  if (!cJSON_IsObject(result)) {
     cJSON_Delete(root);
+    return;
+  }
 
-    xSemaphoreTake(status_mutex, portMAX_DELAY);
+  lms_status_t status = {
+    .mode = LMS_MODE_UNKNOWN,
+    .volume = -1,
+  };
 
-    current_status = status;
-    status_valid = true;
+  cJSON *mode =
+    cJSON_GetObjectItemCaseSensitive(result, "mode");
 
-    xSemaphoreGive(status_mutex);
+  if (cJSON_IsString(mode)) {
+    if (strcmp(mode->valuestring, "play") == 0) {
+      status.mode = LMS_MODE_PLAYING;
+    } else if (strcmp(mode->valuestring, "stop") == 0) {
+      status.mode = LMS_MODE_STOPPED;
+    } else if (strcmp(mode->valuestring, "pause") == 0) {
+      status.mode = LMS_MODE_PAUSED;
+    }
+  }
+
+  cJSON *volume =
+    cJSON_GetObjectItemCaseSensitive(result, "mixer volume");
+
+  if (cJSON_IsNumber(volume)) {
+    status.volume = volume->valueint;
+  }
+
+  cJSON *power =
+    cJSON_GetObjectItemCaseSensitive(result, "power");
+
+  status.powered = cJSON_IsNumber(power) &&
+    power->valueint == 1;
+
+  cJSON *connected =
+    cJSON_GetObjectItemCaseSensitive(result, "player_connected");
+
+  status.connected = cJSON_IsNumber(connected) &&
+    connected->valueint == 1;
+
+  cJSON *remote =
+    cJSON_GetObjectItemCaseSensitive(result, "remoteMeta");
+
+  cJSON *url =
+    cJSON_GetObjectItemCaseSensitive(remote, "url");
+
+  if (!cJSON_IsString(url)) {
+    cJSON *playlist =
+      cJSON_GetObjectItemCaseSensitive(result, "playlist_loop");
+
+    cJSON *track = cJSON_GetArrayItem(playlist, 0);
+
+    url = cJSON_GetObjectItemCaseSensitive(track, "url");
+  }
+
+  if (cJSON_IsString(url) &&
+      strlen(url->valuestring) < sizeof(status.url)) {
+    strlcpy(status.url, url->valuestring, sizeof(status.url));
+  }
+
+  cJSON_Delete(root);
+
+  xSemaphoreTake(status_mutex, portMAX_DELAY);
+
+  current_status = status;
+  status_valid = true;
+
+  xSemaphoreGive(status_mutex);
 }
 
 static void lms_task(void *arg)
 {
+  wifi_wait_connected();
+
+  ESP_LOGI(TAG, "Discovering LMS players");
+
+  discover_player();
+
+  lms_command_t command;
+
+  while (true) {
     wifi_wait_connected();
 
-    ESP_LOGI(TAG, "Discovering LMS players");
+    if (!lms_player_ready()) {
+      discover_player();
 
-    discover_player();
-
-    lms_command_t command;
-
-    while (true) {
-        wifi_wait_connected();
-
-        if (!lms_player_ready()) {
-            discover_player();
-
-            if (!lms_player_ready()) {
-                vTaskDelay(pdMS_TO_TICKS(LMS_STATUS_POLL_MS));
-                continue;
-            }
-        }
-
-        poll_status();
-
-        if (xQueueReceive(
-                command_queue,
-                &command,
-                pdMS_TO_TICKS(LMS_STATUS_POLL_MS)) == pdTRUE) {
-
-            wifi_wait_connected();
-
-            switch (command.type) {
-                case LMS_COMMAND_PLAY_URL:
-                    execute_play_url(command.url);
-                    break;
-            }
-        }
+      if (!lms_player_ready()) {
+        vTaskDelay(pdMS_TO_TICKS(LMS_STATUS_POLL_MS));
+        continue;
+      }
     }
+
+    poll_status();
+
+    if (xQueueReceive(
+          command_queue,
+          &command,
+          pdMS_TO_TICKS(LMS_STATUS_POLL_MS)) == pdTRUE) {
+
+      wifi_wait_connected();
+
+
+      switch (command.type) {
+        case LMS_COMMAND_PLAY_URL:
+          execute_play_url(command.url);
+          break;
+
+        case LMS_COMMAND_PLAY:
+          execute_simple_command("play");
+          break;
+
+        case LMS_COMMAND_STOP:
+          execute_simple_command("stop");
+          break;
+      }
+    }
+  }
 }
 
 void lms_init(void)
 {
-    status_mutex = xSemaphoreCreateMutex();
+  status_mutex = xSemaphoreCreateMutex();
 
-    if (status_mutex == NULL) {
-        ESP_LOGE(TAG, "Unable to create status mutex");
-        return;
-    }
+  if (status_mutex == NULL) {
+    ESP_LOGE(TAG, "Unable to create status mutex");
+    return;
+  }
 
-    command_queue = xQueueCreate(
-        LMS_COMMAND_QUEUE_SIZE,
-        sizeof(lms_command_t)
-    );
+  command_queue = xQueueCreate(
+      LMS_COMMAND_QUEUE_SIZE,
+      sizeof(lms_command_t)
+      );
 
-    if (command_queue == NULL) {
-        ESP_LOGE(TAG, "Unable to create LMS command queue");
+  if (command_queue == NULL) {
+    ESP_LOGE(TAG, "Unable to create LMS command queue");
 
-        vSemaphoreDelete(status_mutex);
-        status_mutex = NULL;
-        return;
-    }
+    vSemaphoreDelete(status_mutex);
+    status_mutex = NULL;
+    return;
+  }
 
-    if (xTaskCreate(
+  if (xTaskCreate(
         lms_task,
         "lms",
         8192,
@@ -377,62 +415,88 @@ void lms_init(void)
         5,
         NULL) != pdPASS) {
 
-        ESP_LOGE(TAG, "Unable to create LMS task");
+    ESP_LOGE(TAG, "Unable to create LMS task");
 
-        vQueueDelete(command_queue);
-        command_queue = NULL;
+    vQueueDelete(command_queue);
+    command_queue = NULL;
 
-        vSemaphoreDelete(status_mutex);
-        status_mutex = NULL;
-    }
+    vSemaphoreDelete(status_mutex);
+    status_mutex = NULL;
+  }
 }
 
 bool lms_player_ready(void)
 {
-    return atomic_load(&player_ready);
+  return atomic_load(&player_ready);
 }
 
 const char *lms_player_id(void)
 {
-    return lms_player_ready() ? player_id : NULL;
+  return lms_player_ready() ? player_id : NULL;
 }
 
 bool lms_play_url(const char *url)
 {
-    if (command_queue == NULL ||
-        !lms_player_ready() ||
-        url == NULL ||
-        url[0] == '\0' ||
-        strlen(url) >= LMS_URL_CAPACITY) {
-        return false;
-    }
+  if (command_queue == NULL ||
+      !lms_player_ready() ||
+      url == NULL ||
+      url[0] == '\0' ||
+      strlen(url) >= LMS_URL_CAPACITY) {
+    return false;
+  }
 
-    lms_command_t command = {
-        .type = LMS_COMMAND_PLAY_URL,
-    };
+  lms_command_t command = {
+    .type = LMS_COMMAND_PLAY_URL,
+  };
 
-    strlcpy(command.url, url, sizeof(command.url));
+  strlcpy(command.url, url, sizeof(command.url));
 
-    return xQueueSend(command_queue, &command, 0) == pdTRUE;
+  return xQueueSend(command_queue, &command, 0) == pdTRUE;
 }
 
 bool lms_get_status(lms_status_t *status)
 {
-    if (status == NULL || status_mutex == NULL) {
-        return false;
-    }
+  if (status == NULL || status_mutex == NULL) {
+    return false;
+  }
 
-    if (xSemaphoreTake(status_mutex, 0) != pdTRUE) {
-        return false;
-    }
+  if (xSemaphoreTake(status_mutex, 0) != pdTRUE) {
+    return false;
+  }
 
-    bool valid = status_valid;
+  bool valid = status_valid;
 
-    if (valid) {
-        *status = current_status;
-    }
+  if (valid) {
+    *status = current_status;
+  }
 
-    xSemaphoreGive(status_mutex);
+  xSemaphoreGive(status_mutex);
 
-    return valid;
+  return valid;
+}
+
+bool lms_play(void)
+{
+  if (command_queue == NULL || !lms_player_ready()) {
+    return false;
+  }
+
+  lms_command_t command = {
+    .type = LMS_COMMAND_PLAY,
+  };
+
+  return xQueueSend(command_queue, &command, 0) == pdTRUE;
+}
+
+bool lms_stop(void)
+{
+  if (command_queue == NULL || !lms_player_ready()) {
+    return false;
+  }
+
+  lms_command_t command = {
+    .type = LMS_COMMAND_STOP,
+  };
+
+  return xQueueSend(command_queue, &command, 0) == pdTRUE;
 }

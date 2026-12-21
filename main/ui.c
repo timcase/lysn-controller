@@ -21,75 +21,109 @@ static void station_clicked_cb(lv_event_t *event)
   }
 }
 
+static void play_clicked_cb(lv_event_t *event)
+{
+  if (!lms_play()) {
+    ESP_LOGW("lysn_ui", "Unable to queue play command");
+  }
+}
+
+static void stop_clicked_cb(lv_event_t *event)
+{
+  if (!lms_stop()) {
+    ESP_LOGW("lysn_ui", "Unable to queue stop command");
+  }
+}
+
 static void create_status_panel(void)
 {
-    station_label = lv_label_create(lv_scr_act());
-    lv_label_set_text(station_label, "Station: Unknown");
-    lv_obj_align(station_label, LV_ALIGN_TOP_LEFT, 400, 40);
+  station_label = lv_label_create(lv_scr_act());
+  lv_label_set_text(station_label, "Station: Unknown");
+  lv_obj_align(station_label, LV_ALIGN_TOP_LEFT, 400, 40);
 
-    playback_label = lv_label_create(lv_scr_act());
-    lv_label_set_text(playback_label, "Status: Unknown");
-    lv_obj_align(playback_label, LV_ALIGN_TOP_LEFT, 400, 80);
+  playback_label = lv_label_create(lv_scr_act());
+  lv_label_set_text(playback_label, "Status: Unknown");
+  lv_obj_align(playback_label, LV_ALIGN_TOP_LEFT, 400, 80);
 
-    volume_label = lv_label_create(lv_scr_act());
-    lv_label_set_text(volume_label, "Volume: Unknown");
-    lv_obj_align(volume_label, LV_ALIGN_TOP_LEFT, 400, 120);
+  volume_label = lv_label_create(lv_scr_act());
+  lv_label_set_text(volume_label, "Volume: Unknown");
+  lv_obj_align(volume_label, LV_ALIGN_TOP_LEFT, 400, 120);
+
+  lv_obj_t *play_button = lv_btn_create(lv_scr_act());
+  lv_obj_set_size(play_button, 120, 50);
+  lv_obj_align(play_button, LV_ALIGN_TOP_LEFT, 400, 180);
+  lv_obj_add_event_cb(play_button, play_clicked_cb,
+      LV_EVENT_CLICKED, NULL);
+
+  lv_obj_t *play_text = lv_label_create(play_button);
+  lv_label_set_text(play_text, "Play");
+  lv_obj_center(play_text);
+
+  lv_obj_t *stop_button = lv_btn_create(lv_scr_act());
+  lv_obj_set_size(stop_button, 120, 50);
+  lv_obj_align(stop_button, LV_ALIGN_TOP_LEFT, 540, 180);
+  lv_obj_add_event_cb(stop_button, stop_clicked_cb,
+      LV_EVENT_CLICKED, NULL);
+
+  lv_obj_t *stop_text = lv_label_create(stop_button);
+  lv_label_set_text(stop_text, "Stop");
+  lv_obj_center(stop_text);
 }
 
 static void status_timer_cb(lv_timer_t *timer)
 {
-    lms_status_t status;
+  lms_status_t status;
 
-    if (!lms_get_status(&status)) {
-        return;
+  if (!lms_get_status(&status)) {
+    return;
+  }
+
+  const char *station_name = "Unknown";
+
+  for (size_t i = 0; i < azuracast_station_count(); i++) {
+    const azuracast_station_t *station =
+      azuracast_station_at(i);
+
+    if (strcmp(station->listen_url, status.url) == 0) {
+      station_name = station->name;
+      break;
     }
+  }
 
-    const char *station_name = "Unknown";
+  const char *mode = "Unknown";
 
-    for (size_t i = 0; i < azuracast_station_count(); i++) {
-        const azuracast_station_t *station =
-            azuracast_station_at(i);
-
-        if (strcmp(station->listen_url, status.url) == 0) {
-            station_name = station->name;
-            break;
-        }
+  if (!status.connected) {
+    mode = "Disconnected";
+  } else if (!status.powered) {
+    mode = "Powered off";
+  } else {
+    switch (status.mode) {
+      case LMS_MODE_PLAYING:
+        mode = "Playing";
+        break;
+      case LMS_MODE_STOPPED:
+        mode = "Stopped";
+        break;
+      case LMS_MODE_PAUSED:
+        mode = "Paused";
+        break;
+      default:
+        break;
     }
+  }
 
-    const char *mode = "Unknown";
+  lv_label_set_text_fmt(station_label,
+      "Station: %s", station_name);
 
-    if (!status.connected) {
-        mode = "Disconnected";
-    } else if (!status.powered) {
-        mode = "Powered off";
-    } else {
-        switch (status.mode) {
-            case LMS_MODE_PLAYING:
-                mode = "Playing";
-                break;
-            case LMS_MODE_STOPPED:
-                mode = "Stopped";
-                break;
-            case LMS_MODE_PAUSED:
-                mode = "Paused";
-                break;
-            default:
-                break;
-        }
-    }
+  lv_label_set_text_fmt(playback_label,
+      "Status: %s", mode);
 
-    lv_label_set_text_fmt(station_label,
-                          "Station: %s", station_name);
-
-    lv_label_set_text_fmt(playback_label,
-                          "Status: %s", mode);
-
-    if (status.volume >= 0) {
-        lv_label_set_text_fmt(volume_label,
-                              "Volume: %d%%", status.volume);
-    } else {
-        lv_label_set_text(volume_label, "Volume: Unknown");
-    }
+  if (status.volume >= 0) {
+    lv_label_set_text_fmt(volume_label,
+        "Volume: %d%%", status.volume);
+  } else {
+    lv_label_set_text(volume_label, "Volume: Unknown");
+  }
 }
 
 static void catalog_timer_cb(lv_timer_t *timer)
