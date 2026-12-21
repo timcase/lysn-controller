@@ -7,11 +7,13 @@
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "freertos/semphr.h"
 #include "esp_http_client.h"
 #include "esp_crt_bundle.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "cJSON.h"
+
 
 #define AZURACAST_URL "https://radio.lysn.bar/api/nowplaying"
 #define RESPONSE_CAPACITY (128 * 1024)
@@ -21,6 +23,15 @@ static const char *TAG = "lysn_azuracast";
 static azuracast_station_t stations[AZURACAST_MAX_STATIONS];
 static size_t station_count = 0;
 static atomic_bool catalog_ready = false;
+
+#define AZURACAST_POLL_MS 10000
+
+static SemaphoreHandle_t now_playing_mutex;
+
+static azuracast_now_playing_t
+    now_playing_cache[AZURACAST_MAX_STATIONS];
+
+static size_t now_playing_count = 0;
 
 typedef struct {
     char *data;
@@ -48,6 +59,112 @@ static esp_err_t http_event_handler(esp_http_client_event_t *event)
     }
 
     return ESP_OK;
+}
+
+static void copy_json_string(
+    cJSON *object,
+    const char *key,
+    char *destination,
+    size_t capacity)
+{
+    cJSON *value =
+        cJSON_GetObjectItemCaseSensitive(object, key);
+
+    if (cJSON_IsString(value)) {
+        strlcpy(destination, value->valuestring, capacity);
+    } else {
+        destination[0] = '\0';
+    }
+}
+
+static int get_json_int(cJSON *object, const char *key)
+{
+    cJSON *value =
+        cJSON_GetObjectItemCaseSensitive(object, key);
+
+    return cJSON_IsNumber(value) ? value->valueint : 0;
+}
+
+static void parse_now_playing(const char *json)
+{
+    cJSON *root = cJSON_Parse(json);
+
+    if (!cJSON_IsArray(root)) {
+        ESP_LOGE(TAG, "Invalid now-playing response");
+        cJSON_Delete(root);
+        return;
+    }
+
+    azuracast_now_playing_t *snapshot = heap_caps_calloc(
+        AZURACAST_MAX_STATIONS,
+        sizeof(azuracast_now_playing_t),
+        MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT
+    );
+
+    if (snapshot == NULL) {
+        ESP_LOGE(TAG, "Unable to allocate metadata snapshot");
+        cJSON_Delete(root);
+        return;
+    }
+
+    size_t count = 0;
+    cJSON *entry;
+
+    cJSON_ArrayForEach(entry, root) {
+        if (count >= AZURACAST_MAX_STATIONS) {
+            break;
+        }
+
+        cJSON *station =
+            cJSON_GetObjectItemCaseSensitive(entry, "station");
+
+        cJSON *np =
+            cJSON_GetObjectItemCaseSensitive(entry, "now_playing");
+
+        cJSON *song =
+            cJSON_GetObjectItemCaseSensitive(np, "song");
+
+        int station_id = get_json_int(station, "id");
+
+        if (station_id <= 0 || !cJSON_IsObject(song)) {
+            continue;
+        }
+
+        azuracast_now_playing_t *item = &snapshot[count];
+
+        item->station_id = station_id;
+
+        copy_json_string(song, "artist",
+                         item->artist, sizeof(item->artist));
+
+        copy_json_string(song, "title",
+                         item->title, sizeof(item->title));
+
+        copy_json_string(song, "album",
+                         item->album, sizeof(item->album));
+
+        copy_json_string(song, "art",
+                         item->art_url, sizeof(item->art_url));
+
+        item->duration = get_json_int(np, "duration");
+        item->elapsed = get_json_int(np, "elapsed");
+        item->remaining = get_json_int(np, "remaining");
+
+        count++;
+    }
+
+    cJSON_Delete(root);
+
+    xSemaphoreTake(now_playing_mutex, portMAX_DELAY);
+
+    memcpy(now_playing_cache, snapshot,
+           count * sizeof(azuracast_now_playing_t));
+
+    now_playing_count = count;
+
+    xSemaphoreGive(now_playing_mutex);
+
+    free(snapshot);
 }
 
 static void parse_stations(const char *json)
@@ -115,14 +232,11 @@ static void parse_stations(const char *json)
 
 static void azuracast_task(void *arg)
 {
-    wifi_wait_connected();
-
     response_t response = {
         .data = heap_caps_malloc(
             RESPONSE_CAPACITY,
-            MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT),
-        .length = 0,
-        .overflow = false,
+            MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT
+        ),
     };
 
     if (response.data == NULL) {
@@ -130,8 +244,6 @@ static void azuracast_task(void *arg)
         vTaskDelete(NULL);
         return;
     }
-
-    response.data[0] = '\0';
 
     esp_http_client_config_t config = {
         .url = AZURACAST_URL,
@@ -141,36 +253,54 @@ static void azuracast_task(void *arg)
         .timeout_ms = 15000,
     };
 
-    esp_http_client_handle_t client = esp_http_client_init(&config);
+    while (true) {
+        wifi_wait_connected();
 
-    if (client != NULL) {
-        ESP_LOGI(TAG, "Fetching station catalog");
+        response.length = 0;
+        response.overflow = false;
+        response.data[0] = '\0';
 
-        esp_err_t err = esp_http_client_perform(client);
+        esp_http_client_handle_t client =
+            esp_http_client_init(&config);
 
-        if (response.overflow) {
-            ESP_LOGE(TAG, "Response exceeds buffer capacity");
-        } else if (err != ESP_OK) {
-            ESP_LOGE(TAG, "Request failed: %s", esp_err_to_name(err));
-        } else if (esp_http_client_get_status_code(client) != 200) {
-            ESP_LOGE(TAG, "HTTP status: %d",
-                     esp_http_client_get_status_code(client));
+        if (client != NULL) {
+            esp_err_t err = esp_http_client_perform(client);
+
+            if (response.overflow) {
+                ESP_LOGE(TAG, "Response exceeds buffer capacity");
+            } else if (err != ESP_OK) {
+                ESP_LOGE(TAG, "Request failed: %s",
+                         esp_err_to_name(err));
+            } else if (esp_http_client_get_status_code(client) != 200) {
+                ESP_LOGE(TAG, "HTTP status: %d",
+                         esp_http_client_get_status_code(client));
+            } else {
+                if (!azuracast_catalog_ready()) {
+                    parse_stations(response.data);
+                }
+
+                parse_now_playing(response.data);
+            }
+
+            esp_http_client_cleanup(client);
         } else {
-            ESP_LOGI(TAG, "Received %zu bytes", response.length);
-            parse_stations(response.data);
+            ESP_LOGE(TAG, "Unable to initialize HTTP client");
         }
 
-        esp_http_client_cleanup(client);
-    } else {
-        ESP_LOGE(TAG, "Unable to initialize HTTP client");
+        vTaskDelay(pdMS_TO_TICKS(AZURACAST_POLL_MS));
     }
-
-    free(response.data);
-    vTaskDelete(NULL);
 }
+
 
 void azuracast_init(void)
 {
+    now_playing_mutex = xSemaphoreCreateMutex();
+
+    if (now_playing_mutex == NULL) {
+        ESP_LOGE(TAG, "Unable to create now-playing mutex");
+        return;
+    }
+
     if (xTaskCreate(
         azuracast_task,
         "azuracast",
@@ -180,6 +310,9 @@ void azuracast_init(void)
         NULL) != pdPASS) {
 
         ESP_LOGE(TAG, "Unable to create AzuraCast task");
+
+        vSemaphoreDelete(now_playing_mutex);
+        now_playing_mutex = NULL;
     }
 }
 
@@ -200,4 +333,31 @@ const azuracast_station_t *azuracast_station_at(size_t index)
 bool azuracast_catalog_ready(void)
 {
     return atomic_load(&catalog_ready);
+}
+
+bool azuracast_get_now_playing(
+    int station_id,
+    azuracast_now_playing_t *now_playing)
+{
+    if (now_playing == NULL || now_playing_mutex == NULL) {
+        return false;
+    }
+
+    if (xSemaphoreTake(now_playing_mutex, 0) != pdTRUE) {
+        return false;
+    }
+
+    bool found = false;
+
+    for (size_t i = 0; i < now_playing_count; i++) {
+        if (now_playing_cache[i].station_id == station_id) {
+            *now_playing = now_playing_cache[i];
+            found = true;
+            break;
+        }
+    }
+
+    xSemaphoreGive(now_playing_mutex);
+
+    return found;
 }

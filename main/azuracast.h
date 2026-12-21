@@ -17,6 +17,23 @@ void azuracast_init(void);
 
 size_t azuracast_station_count(void);
 const azuracast_station_t *azuracast_station_at(size_t index);
+typedef struct {
+    int station_id;
+    char artist[256];
+    char title[256];
+    char album[256];
+    char art_url[512];
+    int duration;
+    int elapsed;
+    int remaining;
+} azuracast_now_playing_t;
+
 bool azuracast_catalog_ready(void);
+
+bool azuracast_get_now_playing(
+    int station_id,
+    azuracast_now_playing_t *now_playing
+);
+
 
 #endif

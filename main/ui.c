@@ -13,6 +13,9 @@ static lv_obj_t *volume_label;
 static lv_obj_t *volume_slider;
 static lv_obj_t *mute_button;
 static lv_obj_t *mute_label;
+static lv_obj_t *artist_label;
+static lv_obj_t *title_label;
+static lv_obj_t *album_label;
 
 static void station_clicked_cb(lv_event_t *event)
 {
@@ -119,6 +122,24 @@ static void create_status_panel(void)
   lv_obj_center(mute_label);
 
   lv_obj_add_state(mute_button, LV_STATE_DISABLED);
+
+  artist_label = lv_label_create(lv_scr_act());
+  lv_obj_set_width(artist_label, 380);
+  lv_label_set_long_mode(artist_label, LV_LABEL_LONG_DOT);
+  lv_label_set_text(artist_label, "Artist: Unknown");
+  lv_obj_align(artist_label, LV_ALIGN_TOP_LEFT, 400, 390);
+
+  title_label = lv_label_create(lv_scr_act());
+  lv_obj_set_width(title_label, 380);
+  lv_label_set_long_mode(title_label, LV_LABEL_LONG_DOT);
+  lv_label_set_text(title_label, "Title: Unknown");
+  lv_obj_align(title_label, LV_ALIGN_TOP_LEFT, 400, 415);
+
+  album_label = lv_label_create(lv_scr_act());
+  lv_obj_set_width(album_label, 380);
+  lv_label_set_long_mode(album_label, LV_LABEL_LONG_DOT);
+  lv_label_set_text(album_label, "Album: Unknown");
+  lv_obj_align(album_label, LV_ALIGN_TOP_LEFT, 400, 440);
 }
 
 static void status_timer_cb(lv_timer_t *timer)
@@ -130,6 +151,7 @@ static void status_timer_cb(lv_timer_t *timer)
   }
 
   const char *station_name = "Unknown";
+  int station_id = 0;
 
   for (size_t i = 0; i < azuracast_station_count(); i++) {
     const azuracast_station_t *station =
@@ -137,6 +159,7 @@ static void status_timer_cb(lv_timer_t *timer)
 
     if (strcmp(station->listen_url, status.url) == 0) {
       station_name = station->name;
+      station_id = station->id;
       break;
     }
   }
@@ -190,6 +213,26 @@ static void status_timer_cb(lv_timer_t *timer)
       lv_obj_clear_state(mute_button, LV_STATE_DISABLED);
   } else {
       lv_obj_add_state(mute_button, LV_STATE_DISABLED);
+  }
+
+  azuracast_now_playing_t np;
+
+  if (station_id != 0 &&
+      azuracast_get_now_playing(station_id, &np)) {
+
+      lv_label_set_text_fmt(artist_label,
+          "Artist: %s", np.artist[0] ? np.artist : "Unknown");
+
+      lv_label_set_text_fmt(title_label,
+          "Title: %s", np.title[0] ? np.title : "Unknown");
+
+      lv_label_set_text_fmt(album_label,
+          "Album: %s", np.album[0] ? np.album : "Unknown");
+
+  } else {
+      lv_label_set_text(artist_label, "Artist: Unknown");
+      lv_label_set_text(title_label, "Title: Unknown");
+      lv_label_set_text(album_label, "Album: Unknown");
   }
 }
 
