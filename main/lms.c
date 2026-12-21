@@ -26,14 +26,16 @@ static atomic_bool player_ready = false;
 #define LMS_URL_CAPACITY 256
 
 typedef enum {
-  LMS_COMMAND_PLAY_URL,
-  LMS_COMMAND_PLAY,
-  LMS_COMMAND_STOP,
+    LMS_COMMAND_PLAY_URL,
+    LMS_COMMAND_PLAY,
+    LMS_COMMAND_STOP,
+    LMS_COMMAND_SET_VOLUME,
 } lms_command_type_t;
 
 typedef struct {
-  lms_command_type_t type;
-  char url[LMS_URL_CAPACITY];
+    lms_command_type_t type;
+    char url[LMS_URL_CAPACITY];
+    int volume;
 } lms_command_t;
 
 static QueueHandle_t command_queue;
@@ -246,6 +248,33 @@ static void execute_simple_command(const char *command)
   cJSON_Delete(response);
 }
 
+static void execute_set_volume(int volume)
+{
+    char body[256];
+
+    snprintf(body, sizeof(body),
+             "{\"id\":1,\"method\":\"slim.request\","
+             "\"params\":[\"%s\",[\"mixer\",\"volume\",\"%d\"]]}",
+             player_id, volume);
+
+    cJSON *response = lms_request(body);
+
+    if (response == NULL) {
+        return;
+    }
+
+    cJSON *error =
+        cJSON_GetObjectItemCaseSensitive(response, "error");
+
+    if (error != NULL && !cJSON_IsNull(error)) {
+        ESP_LOGE(TAG, "LMS rejected volume command");
+    } else {
+        ESP_LOGI(TAG, "Volume set to: %d", volume);
+    }
+
+    cJSON_Delete(response);
+}
+
 static void poll_status(void)
 {
   char body[256];
@@ -380,6 +409,9 @@ static void lms_task(void *arg)
         case LMS_COMMAND_STOP:
           execute_simple_command("stop");
           break;
+        case LMS_COMMAND_SET_VOLUME:
+          execute_set_volume(command.volume);
+          break;
       }
     }
   }
@@ -499,4 +531,21 @@ bool lms_stop(void)
   };
 
   return xQueueSend(command_queue, &command, 0) == pdTRUE;
+}
+
+bool lms_set_volume(int volume)
+{
+    if (command_queue == NULL ||
+        !lms_player_ready() ||
+        volume < 0 ||
+        volume > 100) {
+        return false;
+    }
+
+    lms_command_t command = {
+        .type = LMS_COMMAND_SET_VOLUME,
+        .volume = volume,
+    };
+
+    return xQueueSend(command_queue, &command, 0) == pdTRUE;
 }

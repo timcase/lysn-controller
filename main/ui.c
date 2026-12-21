@@ -10,6 +10,7 @@ static lv_obj_t *loading_label;
 static lv_obj_t *station_label;
 static lv_obj_t *playback_label;
 static lv_obj_t *volume_label;
+static lv_obj_t *volume_slider;
 
 static void station_clicked_cb(lv_event_t *event)
 {
@@ -32,6 +33,16 @@ static void stop_clicked_cb(lv_event_t *event)
 {
   if (!lms_stop()) {
     ESP_LOGW("lysn_ui", "Unable to queue stop command");
+  }
+}
+
+static void volume_released_cb(lv_event_t *event)
+{
+  lv_obj_t *slider = lv_event_get_target(event);
+  int volume = lv_slider_get_value(slider);
+
+  if (!lms_set_volume(volume)) {
+    ESP_LOGW("lysn_ui", "Unable to queue volume command");
   }
 }
 
@@ -68,6 +79,17 @@ static void create_status_panel(void)
   lv_obj_t *stop_text = lv_label_create(stop_button);
   lv_label_set_text(stop_text, "Stop");
   lv_obj_center(stop_text);
+
+  volume_slider = lv_slider_create(lv_scr_act());
+
+  lv_obj_set_size(volume_slider, 260, 20);
+  lv_obj_align(volume_slider, LV_ALIGN_TOP_LEFT, 400, 280);
+
+  lv_slider_set_range(volume_slider, 0, 100);
+  lv_slider_set_value(volume_slider, 0, LV_ANIM_OFF);
+
+  lv_obj_add_event_cb(volume_slider, volume_released_cb,
+      LV_EVENT_RELEASED, NULL);
 }
 
 static void status_timer_cb(lv_timer_t *timer)
@@ -118,9 +140,16 @@ static void status_timer_cb(lv_timer_t *timer)
   lv_label_set_text_fmt(playback_label,
       "Status: %s", mode);
 
-  if (status.volume >= 0) {
+
+  if (status.volume >= 0 && status.volume <= 100) {
     lv_label_set_text_fmt(volume_label,
         "Volume: %d%%", status.volume);
+
+    if (!lv_slider_is_dragged(volume_slider)) {
+      lv_slider_set_value(volume_slider,
+          status.volume,
+          LV_ANIM_OFF);
+    }
   } else {
     lv_label_set_text(volume_label, "Volume: Unknown");
   }
