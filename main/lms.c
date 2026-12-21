@@ -3,9 +3,11 @@
 
 #include <string.h>
 #include <stdatomic.h>
+#include <stdlib.h>
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "freertos/queue.h"
 #include "esp_http_client.h"
 #include "esp_log.h"
 #include "cJSON.h"
@@ -17,6 +19,21 @@ static const char *TAG = "lysn_lms";
 
 static char player_id[64];
 static atomic_bool player_ready = false;
+
+#define LMS_COMMAND_QUEUE_SIZE 8
+#define LMS_URL_CAPACITY 256
+
+typedef enum {
+    LMS_COMMAND_PLAY_URL,
+} lms_command_type_t;
+
+typedef struct {
+    lms_command_type_t type;
+    char url[LMS_URL_CAPACITY];
+} lms_command_t;
+
+static QueueHandle_t command_queue;
+
 
 typedef struct {
     char data[RESPONSE_CAPACITY];
@@ -144,6 +161,54 @@ static void discover_player(void)
     cJSON_Delete(root);
 }
 
+static void execute_play_url(const char *url)
+{
+    cJSON *request = cJSON_CreateObject();
+
+    if (request == NULL) {
+        ESP_LOGE(TAG, "Unable to allocate JSON request");
+        return;
+    }
+
+    cJSON_AddNumberToObject(request, "id", 1);
+    cJSON_AddStringToObject(request, "method", "slim.request");
+
+    cJSON *params = cJSON_AddArrayToObject(request, "params");
+    cJSON_AddItemToArray(params, cJSON_CreateString(player_id));
+
+    cJSON *command = cJSON_CreateArray();
+    cJSON_AddItemToArray(params, command);
+
+    cJSON_AddItemToArray(command, cJSON_CreateString("playlist"));
+    cJSON_AddItemToArray(command, cJSON_CreateString("play"));
+    cJSON_AddItemToArray(command, cJSON_CreateString(url));
+
+    char *body = cJSON_PrintUnformatted(request);
+
+    if (body != NULL) {
+        ESP_LOGI(TAG, "Playing: %s", url);
+
+        cJSON *response = lms_request(body);
+
+        if (response != NULL) {
+            cJSON *error =
+                cJSON_GetObjectItemCaseSensitive(response, "error");
+
+            if (error != NULL && !cJSON_IsNull(error)) {
+                ESP_LOGE(TAG, "LMS rejected playback command");
+            } else {
+                ESP_LOGI(TAG, "Playback command accepted");
+            }
+
+            cJSON_Delete(response);
+        }
+
+        cJSON_free(body);
+    }
+
+    cJSON_Delete(request);
+}
+
 static void lms_task(void *arg)
 {
     wifi_wait_connected();
@@ -152,11 +217,35 @@ static void lms_task(void *arg)
 
     discover_player();
 
-    vTaskDelete(NULL);
+    lms_command_t command;
+
+    while (true) {
+        if (xQueueReceive(command_queue, &command,
+                          portMAX_DELAY) == pdTRUE) {
+
+            wifi_wait_connected();
+
+            switch (command.type) {
+                case LMS_COMMAND_PLAY_URL:
+                    execute_play_url(command.url);
+                    break;
+            }
+        }
+    }
 }
 
 void lms_init(void)
 {
+    command_queue = xQueueCreate(
+        LMS_COMMAND_QUEUE_SIZE,
+        sizeof(lms_command_t)
+    );
+
+    if (command_queue == NULL) {
+        ESP_LOGE(TAG, "Unable to create LMS command queue");
+        return;
+    }
+
     if (xTaskCreate(
         lms_task,
         "lms",
@@ -166,6 +255,9 @@ void lms_init(void)
         NULL) != pdPASS) {
 
         ESP_LOGE(TAG, "Unable to create LMS task");
+
+        vQueueDelete(command_queue);
+        command_queue = NULL;
     }
 }
 
@@ -177,4 +269,23 @@ bool lms_player_ready(void)
 const char *lms_player_id(void)
 {
     return lms_player_ready() ? player_id : NULL;
+}
+
+bool lms_play_url(const char *url)
+{
+    if (command_queue == NULL ||
+        !lms_player_ready() ||
+        url == NULL ||
+        url[0] == '\0' ||
+        strlen(url) >= LMS_URL_CAPACITY) {
+        return false;
+    }
+
+    lms_command_t command = {
+        .type = LMS_COMMAND_PLAY_URL,
+    };
+
+    strlcpy(command.url, url, sizeof(command.url));
+
+    return xQueueSend(command_queue, &command, 0) == pdTRUE;
 }

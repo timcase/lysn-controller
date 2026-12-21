@@ -6,5 +6,6 @@
 void lms_init(void);
 bool lms_player_ready(void);
 const char *lms_player_id(void);
+bool lms_play_url(const char *url);
 
 #endif
