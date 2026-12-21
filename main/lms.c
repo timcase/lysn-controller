@@ -4,10 +4,12 @@
 #include <string.h>
 #include <stdatomic.h>
 #include <stdlib.h>
+#include <stdio.h>
 
 #include "freertos/FreeRTOS.h"
-#include "freertos/task.h"
 #include "freertos/queue.h"
+#include "freertos/semphr.h"
+#include "freertos/task.h"
 #include "esp_http_client.h"
 #include "esp_log.h"
 #include "cJSON.h"
@@ -33,6 +35,12 @@ typedef struct {
 } lms_command_t;
 
 static QueueHandle_t command_queue;
+
+#define LMS_STATUS_POLL_MS 2000
+
+static SemaphoreHandle_t status_mutex;
+static lms_status_t current_status;
+static bool status_valid = false;
 
 
 typedef struct {
@@ -209,6 +217,96 @@ static void execute_play_url(const char *url)
     cJSON_Delete(request);
 }
 
+static void poll_status(void)
+{
+    char body[256];
+
+    snprintf(body, sizeof(body),
+             "{\"id\":1,\"method\":\"slim.request\","
+             "\"params\":[\"%s\",[\"status\",\"-\",1,\"tags:u\"]]}",
+             player_id);
+
+    cJSON *root = lms_request(body);
+
+    if (root == NULL) {
+        return;
+    }
+
+    cJSON *result =
+        cJSON_GetObjectItemCaseSensitive(root, "result");
+
+    if (!cJSON_IsObject(result)) {
+        cJSON_Delete(root);
+        return;
+    }
+
+    lms_status_t status = {
+        .mode = LMS_MODE_UNKNOWN,
+        .volume = -1,
+    };
+
+    cJSON *mode =
+        cJSON_GetObjectItemCaseSensitive(result, "mode");
+
+    if (cJSON_IsString(mode)) {
+        if (strcmp(mode->valuestring, "play") == 0) {
+            status.mode = LMS_MODE_PLAYING;
+        } else if (strcmp(mode->valuestring, "stop") == 0) {
+            status.mode = LMS_MODE_STOPPED;
+        } else if (strcmp(mode->valuestring, "pause") == 0) {
+            status.mode = LMS_MODE_PAUSED;
+        }
+    }
+
+    cJSON *volume =
+        cJSON_GetObjectItemCaseSensitive(result, "mixer volume");
+
+    if (cJSON_IsNumber(volume)) {
+        status.volume = volume->valueint;
+    }
+
+    cJSON *power =
+        cJSON_GetObjectItemCaseSensitive(result, "power");
+
+    status.powered = cJSON_IsNumber(power) &&
+                     power->valueint == 1;
+
+    cJSON *connected =
+        cJSON_GetObjectItemCaseSensitive(result, "player_connected");
+
+    status.connected = cJSON_IsNumber(connected) &&
+                       connected->valueint == 1;
+
+    cJSON *remote =
+        cJSON_GetObjectItemCaseSensitive(result, "remoteMeta");
+
+    cJSON *url =
+        cJSON_GetObjectItemCaseSensitive(remote, "url");
+
+    if (!cJSON_IsString(url)) {
+        cJSON *playlist =
+            cJSON_GetObjectItemCaseSensitive(result, "playlist_loop");
+
+        cJSON *track = cJSON_GetArrayItem(playlist, 0);
+
+        url = cJSON_GetObjectItemCaseSensitive(track, "url");
+    }
+
+    if (cJSON_IsString(url) &&
+        strlen(url->valuestring) < sizeof(status.url)) {
+        strlcpy(status.url, url->valuestring, sizeof(status.url));
+    }
+
+    cJSON_Delete(root);
+
+    xSemaphoreTake(status_mutex, portMAX_DELAY);
+
+    current_status = status;
+    status_valid = true;
+
+    xSemaphoreGive(status_mutex);
+}
+
 static void lms_task(void *arg)
 {
     wifi_wait_connected();
@@ -220,8 +318,23 @@ static void lms_task(void *arg)
     lms_command_t command;
 
     while (true) {
-        if (xQueueReceive(command_queue, &command,
-                          portMAX_DELAY) == pdTRUE) {
+        wifi_wait_connected();
+
+        if (!lms_player_ready()) {
+            discover_player();
+
+            if (!lms_player_ready()) {
+                vTaskDelay(pdMS_TO_TICKS(LMS_STATUS_POLL_MS));
+                continue;
+            }
+        }
+
+        poll_status();
+
+        if (xQueueReceive(
+                command_queue,
+                &command,
+                pdMS_TO_TICKS(LMS_STATUS_POLL_MS)) == pdTRUE) {
 
             wifi_wait_connected();
 
@@ -236,6 +349,13 @@ static void lms_task(void *arg)
 
 void lms_init(void)
 {
+    status_mutex = xSemaphoreCreateMutex();
+
+    if (status_mutex == NULL) {
+        ESP_LOGE(TAG, "Unable to create status mutex");
+        return;
+    }
+
     command_queue = xQueueCreate(
         LMS_COMMAND_QUEUE_SIZE,
         sizeof(lms_command_t)
@@ -243,6 +363,9 @@ void lms_init(void)
 
     if (command_queue == NULL) {
         ESP_LOGE(TAG, "Unable to create LMS command queue");
+
+        vSemaphoreDelete(status_mutex);
+        status_mutex = NULL;
         return;
     }
 
@@ -258,6 +381,9 @@ void lms_init(void)
 
         vQueueDelete(command_queue);
         command_queue = NULL;
+
+        vSemaphoreDelete(status_mutex);
+        status_mutex = NULL;
     }
 }
 
@@ -288,4 +414,25 @@ bool lms_play_url(const char *url)
     strlcpy(command.url, url, sizeof(command.url));
 
     return xQueueSend(command_queue, &command, 0) == pdTRUE;
+}
+
+bool lms_get_status(lms_status_t *status)
+{
+    if (status == NULL || status_mutex == NULL) {
+        return false;
+    }
+
+    if (xSemaphoreTake(status_mutex, 0) != pdTRUE) {
+        return false;
+    }
+
+    bool valid = status_valid;
+
+    if (valid) {
+        *status = current_status;
+    }
+
+    xSemaphoreGive(status_mutex);
+
+    return valid;
 }
