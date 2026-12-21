@@ -30,12 +30,14 @@ typedef enum {
     LMS_COMMAND_PLAY,
     LMS_COMMAND_STOP,
     LMS_COMMAND_SET_VOLUME,
+    LMS_COMMAND_SET_MUTING,
 } lms_command_type_t;
 
 typedef struct {
     lms_command_type_t type;
     char url[LMS_URL_CAPACITY];
     int volume;
+    bool muted;
 } lms_command_t;
 
 static QueueHandle_t command_queue;
@@ -275,6 +277,69 @@ static void execute_set_volume(int volume)
     cJSON_Delete(response);
 }
 
+static void execute_set_muting(bool muted)
+{
+    char body[256];
+
+    snprintf(body, sizeof(body),
+             "{\"id\":1,\"method\":\"slim.request\","
+             "\"params\":[\"%s\",[\"mixer\",\"muting\",\"%d\"]]}",
+             player_id, muted ? 1 : 0);
+
+    cJSON *response = lms_request(body);
+
+    if (response == NULL) {
+        return;
+    }
+
+    cJSON *error =
+        cJSON_GetObjectItemCaseSensitive(response, "error");
+
+    if (error != NULL && !cJSON_IsNull(error)) {
+        ESP_LOGE(TAG, "LMS rejected mute command");
+    } else {
+        ESP_LOGI(TAG, "Mute set to: %s",
+                 muted ? "on" : "off");
+    }
+
+    cJSON_Delete(response);
+}
+
+static bool query_muting(bool *muted)
+{
+    char body[256];
+
+    snprintf(body, sizeof(body),
+             "{\"id\":1,\"method\":\"slim.request\","
+             "\"params\":[\"%s\",[\"mixer\",\"muting\",\"?\"]]}",
+             player_id);
+
+    cJSON *root = lms_request(body);
+
+    if (root == NULL) {
+        return false;
+    }
+
+    cJSON *result =
+        cJSON_GetObjectItemCaseSensitive(root, "result");
+
+    cJSON *value =
+        cJSON_GetObjectItemCaseSensitive(result, "_muting");
+
+    bool valid = cJSON_IsString(value) &&
+        (strcmp(value->valuestring, "0") == 0 ||
+         strcmp(value->valuestring, "1") == 0);
+
+    if (valid) {
+        *muted = strcmp(value->valuestring, "1") == 0;
+    }
+
+    cJSON_Delete(root);
+
+
+    return valid;
+}
+
 static void poll_status(void)
 {
   char body[256];
@@ -357,6 +422,11 @@ static void poll_status(void)
 
   cJSON_Delete(root);
 
+  if (!query_muting(&status.muted)) {
+    ESP_LOGW(TAG, "Unable to retrieve mute state");
+    return;
+  }
+
   xSemaphoreTake(status_mutex, portMAX_DELAY);
 
   current_status = status;
@@ -411,6 +481,9 @@ static void lms_task(void *arg)
           break;
         case LMS_COMMAND_SET_VOLUME:
           execute_set_volume(command.volume);
+          break;
+        case LMS_COMMAND_SET_MUTING:
+          execute_set_muting(command.muted);
           break;
       }
     }
@@ -545,6 +618,20 @@ bool lms_set_volume(int volume)
     lms_command_t command = {
         .type = LMS_COMMAND_SET_VOLUME,
         .volume = volume,
+    };
+
+    return xQueueSend(command_queue, &command, 0) == pdTRUE;
+}
+
+bool lms_set_muting(bool muted)
+{
+    if (command_queue == NULL || !lms_player_ready()) {
+        return false;
+    }
+
+    lms_command_t command = {
+        .type = LMS_COMMAND_SET_MUTING,
+        .muted = muted,
     };
 
     return xQueueSend(command_queue, &command, 0) == pdTRUE;
