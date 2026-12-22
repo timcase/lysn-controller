@@ -5,6 +5,7 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 #include <string.h>
+#include "artwork.h"
 
 static lv_obj_t *loading_label;
 
@@ -19,6 +20,12 @@ static lv_obj_t *title_label;
 static lv_obj_t *album_label;
 static lv_obj_t *progress_bar;
 static lv_obj_t *progress_label;
+
+static lv_obj_t *artwork_image;
+static lv_img_dsc_t artwork_descriptor;
+
+static char requested_artwork_url[512];
+static char displayed_artwork_url[512];
 
 static void station_clicked_cb(lv_event_t *event)
 {
@@ -56,15 +63,15 @@ static void volume_released_cb(lv_event_t *event)
 
 static void mute_clicked_cb(lv_event_t *event)
 {
-    lms_status_t status;
+  lms_status_t status;
 
-    if (!lms_get_status(&status)) {
-        return;
-    }
+  if (!lms_get_status(&status)) {
+    return;
+  }
 
-    if (!lms_set_muting(!status.muted)) {
-        ESP_LOGW("lysn_ui", "Unable to queue mute command");
-    }
+  if (!lms_set_muting(!status.muted)) {
+    ESP_LOGW("lysn_ui", "Unable to queue mute command");
+  }
 }
 
 static void create_status_panel(void)
@@ -118,7 +125,7 @@ static void create_status_panel(void)
   lv_obj_align(mute_button, LV_ALIGN_TOP_LEFT, 400, 330);
 
   lv_obj_add_event_cb(mute_button, mute_clicked_cb,
-                      LV_EVENT_CLICKED, NULL);
+      LV_EVENT_CLICKED, NULL);
 
   mute_label = lv_label_create(mute_button);
   lv_label_set_text(mute_label, "Mute");
@@ -153,6 +160,10 @@ static void create_status_panel(void)
   progress_label = lv_label_create(lv_scr_act());
   lv_label_set_text(progress_label, "0:00 / 0:00");
   lv_obj_align(progress_label, LV_ALIGN_TOP_LEFT, 20, 405);
+
+  artwork_image = lv_img_create(lv_scr_act());
+  lv_obj_align(artwork_image, LV_ALIGN_TOP_LEFT, 20, 20);
+  lv_obj_add_flag(artwork_image, LV_OBJ_FLAG_HIDDEN);
 }
 
 static void status_timer_cb(lv_timer_t *timer)
@@ -220,52 +231,84 @@ static void status_timer_cb(lv_timer_t *timer)
   }
 
   lv_label_set_text(mute_label,
-                  status.muted ? "Unmute" : "Mute");
+      status.muted ? "Unmute" : "Mute");
 
   if (status.connected && status.powered) {
-      lv_obj_clear_state(mute_button, LV_STATE_DISABLED);
+    lv_obj_clear_state(mute_button, LV_STATE_DISABLED);
   } else {
-      lv_obj_add_state(mute_button, LV_STATE_DISABLED);
+    lv_obj_add_state(mute_button, LV_STATE_DISABLED);
   }
-
   azuracast_now_playing_t np;
 
   if (station_id != 0 &&
       azuracast_get_now_playing(station_id, &np)) {
 
-      lv_label_set_text_fmt(artist_label,
-          "Artist: %s", np.artist[0] ? np.artist : "Unknown");
+    lv_label_set_text_fmt(artist_label,
+        "Artist: %s", np.artist[0] ? np.artist : "Unknown");
 
-      lv_label_set_text_fmt(title_label,
-          "Title: %s", np.title[0] ? np.title : "Unknown");
+    lv_label_set_text_fmt(title_label,
+        "Title: %s", np.title[0] ? np.title : "Unknown");
 
-      lv_label_set_text_fmt(album_label,
-          "Album: %s", np.album[0] ? np.album : "Unknown");
+    lv_label_set_text_fmt(album_label,
+        "Album: %s", np.album[0] ? np.album : "Unknown");
 
-  } else {
-      lv_label_set_text(artist_label, "Artist: Unknown");
-      lv_label_set_text(title_label, "Title: Unknown");
-      lv_label_set_text(album_label, "Album: Unknown");
-      lv_bar_set_value(progress_bar, 0, LV_ANIM_OFF);
-      lv_label_set_text(progress_label, "--:-- / --:--");
-  }
+    // Track progress
 
-  int duration = np.duration > 0 ? np.duration : 0;
-  int64_t delta_us = esp_timer_get_time() - np.fetched_at_us;
-  int delta_seconds = (int)(delta_us / 1000000);
+    int duration = np.duration > 0 ? np.duration : 0;
+    int64_t delta_us = esp_timer_get_time() - np.fetched_at_us;
+    int delta_seconds = (int)(delta_us / 1000000);
 
-  int elapsed = LV_CLAMP(0, np.elapsed + delta_seconds, duration);
+    int elapsed = LV_CLAMP(0, np.elapsed + delta_seconds, duration);
 
-  int progress = duration > 0
+    int progress = duration > 0
       ? (int)((int64_t)elapsed * 100 / duration)
       : 0;
 
-  lv_bar_set_value(progress_bar, progress, LV_ANIM_OFF);
+    lv_bar_set_value(progress_bar, progress, LV_ANIM_OFF);
 
-  lv_label_set_text_fmt(progress_label,
-      "%d:%02d / %d:%02d",
-      elapsed / 60, elapsed % 60,
-      duration / 60, duration % 60);
+    lv_label_set_text_fmt(progress_label,
+        "%d:%02d / %d:%02d",
+        elapsed / 60, elapsed % 60,
+        duration / 60, duration % 60);
+
+    // Request artwork
+
+    if (strcmp(requested_artwork_url, np.art_url) != 0) {
+      if (artwork_request(np.art_url)) {
+        strlcpy(requested_artwork_url,
+            np.art_url,
+            sizeof(requested_artwork_url));
+      }
+    }
+
+    // Display artwork
+
+    if (strcmp(displayed_artwork_url, np.art_url) != 0) {
+      lv_obj_add_flag(artwork_image, LV_OBJ_FLAG_HIDDEN);
+
+      if (artwork_get(np.art_url, &artwork_descriptor)) {
+        lv_img_cache_invalidate_src(&artwork_descriptor);
+        lv_img_set_src(artwork_image, &artwork_descriptor);
+        lv_obj_clear_flag(artwork_image, LV_OBJ_FLAG_HIDDEN);
+
+        strlcpy(displayed_artwork_url,
+            np.art_url,
+            sizeof(displayed_artwork_url));
+      }
+    } else if (displayed_artwork_url[0] != '\0') {
+      lv_obj_clear_flag(artwork_image, LV_OBJ_FLAG_HIDDEN);
+    }
+
+  } else {
+    lv_label_set_text(artist_label, "Artist: Unknown");
+    lv_label_set_text(title_label, "Title: Unknown");
+    lv_label_set_text(album_label, "Album: Unknown");
+
+    lv_bar_set_value(progress_bar, 0, LV_ANIM_OFF);
+    lv_label_set_text(progress_label, "--:-- / --:--");
+
+    lv_obj_add_flag(artwork_image, LV_OBJ_FLAG_HIDDEN);
+  }
 }
 
 static void catalog_timer_cb(lv_timer_t *timer)
@@ -296,7 +339,7 @@ static void catalog_timer_cb(lv_timer_t *timer)
         station_clicked_cb,
         LV_EVENT_CLICKED,
         (void *)station
-        );
+    );
   }
 
   create_status_panel();

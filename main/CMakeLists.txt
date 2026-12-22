@@ -7,9 +7,11 @@ idf_component_register(
         "azuracast.c"
         "ui.c"
         "lms.c"
+        "artwork.c"
     INCLUDE_DIRS "."
     PRIV_REQUIRES
         esp_wifi
+        esp_rom
         esp_event
         esp_netif
         nvs_flash

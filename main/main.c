@@ -3,6 +3,7 @@
 #include "azuracast.h"
 #include "lms.h"
 #include "ui.h"
+#include "artwork.h"
 
 void app_main(void)
 {
@@ -11,5 +12,6 @@ void app_main(void)
     wifi_init();
     azuracast_init();
     lms_init();
+    artwork_init();
     ui_init();
 }
