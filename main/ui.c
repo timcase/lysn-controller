@@ -6,6 +6,7 @@
 #include "esp_timer.h"
 #include <string.h>
 #include "artwork.h"
+#include "ui_theme.h"
 
 static lv_obj_t *loading_label;
 
@@ -20,12 +21,16 @@ static lv_obj_t *title_label;
 static lv_obj_t *album_label;
 static lv_obj_t *progress_bar;
 static lv_obj_t *progress_label;
+static lv_obj_t *sidebar;
+static lv_obj_t *station_list;
+static lv_obj_t *main_panel;
 
 static lv_obj_t *artwork_image;
 static lv_img_dsc_t artwork_descriptor;
 
 static char requested_artwork_url[512];
 static char displayed_artwork_url[512];
+
 
 static void station_clicked_cb(lv_event_t *event)
 {
@@ -71,6 +76,155 @@ static void mute_clicked_cb(lv_event_t *event)
 
   if (!lms_set_muting(!status.muted)) {
     ESP_LOGW("lysn_ui", "Unable to queue mute command");
+  }
+}
+
+static void create_layout(void)
+{
+  lv_obj_t *screen = lv_scr_act();
+
+  lv_obj_set_style_bg_color(screen, UI_COLOR_CANVAS, 0);
+  lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, 0);
+  lv_obj_clear_flag(screen, LV_OBJ_FLAG_SCROLLABLE);
+
+  // Sidebar
+
+  sidebar = lv_obj_create(screen);
+  lv_obj_remove_style_all(sidebar);
+
+  lv_obj_set_size(sidebar,
+      UI_SIDEBAR_WIDTH,
+      UI_SCREEN_HEIGHT);
+
+  lv_obj_align(sidebar, LV_ALIGN_TOP_LEFT, 0, 0);
+  lv_obj_set_style_bg_color(sidebar, UI_COLOR_SURFACE, 0);
+  lv_obj_set_style_bg_opa(sidebar, LV_OPA_COVER, 0);
+  lv_obj_clear_flag(sidebar, LV_OBJ_FLAG_SCROLLABLE);
+
+  // Main panel
+
+  main_panel = lv_obj_create(screen);
+  lv_obj_remove_style_all(main_panel);
+
+  lv_obj_set_size(main_panel,
+      UI_SCREEN_WIDTH - UI_SIDEBAR_WIDTH,
+      UI_SCREEN_HEIGHT);
+
+  lv_obj_align(main_panel, LV_ALIGN_TOP_RIGHT, 0, 0);
+  lv_obj_clear_flag(main_panel, LV_OBJ_FLAG_SCROLLABLE);
+}
+
+static void create_sidebar(void)
+{
+  // Branding
+
+  lv_obj_t *brand = lv_label_create(sidebar);
+
+  lv_label_set_text(brand, "LYSN");
+  lv_obj_set_style_text_font(brand, UI_FONT_BRAND, 0);
+  lv_obj_set_style_text_color(brand, UI_COLOR_PRIMARY, 0);
+  lv_obj_set_style_text_letter_space(brand, 4, 0);
+  lv_obj_align(brand, LV_ALIGN_TOP_LEFT, 24, 16);
+
+  // Section heading
+
+  lv_obj_t *heading = lv_label_create(sidebar);
+
+  lv_label_set_text(heading, "STATIONS");
+  lv_obj_set_style_text_font(heading, UI_FONT_SECTION, 0);
+  lv_obj_set_style_text_color(heading, UI_COLOR_SECONDARY, 0);
+  lv_obj_set_style_text_letter_space(heading, 2, 0);
+  lv_obj_align(heading, LV_ALIGN_TOP_LEFT, 24, 72);
+
+  // Scrollable station list
+
+  station_list = lv_obj_create(sidebar);
+  lv_obj_remove_style_all(station_list);
+
+  lv_obj_set_size(station_list,
+      UI_SIDEBAR_WIDTH,
+      UI_SCREEN_HEIGHT - UI_SIDEBAR_HEADER);
+
+  lv_obj_align(station_list,
+      LV_ALIGN_TOP_LEFT, 0, UI_SIDEBAR_HEADER);
+
+  lv_obj_set_flex_flow(station_list, LV_FLEX_FLOW_COLUMN);
+
+  lv_obj_set_style_pad_left(station_list, UI_SPACE_3, 0);
+  lv_obj_set_style_pad_right(station_list, UI_SPACE_3, 0);
+  lv_obj_set_style_pad_bottom(station_list, UI_SPACE_3, 0);
+  lv_obj_set_style_pad_row(station_list, UI_SPACE_2, 0);
+
+  lv_obj_add_flag(station_list, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scroll_dir(station_list, LV_DIR_VER);
+  lv_obj_set_scrollbar_mode(station_list, LV_SCROLLBAR_MODE_AUTO);
+
+  lv_obj_set_style_bg_color(station_list,
+      UI_COLOR_MUTED, LV_PART_SCROLLBAR);
+
+  lv_obj_set_style_bg_opa(station_list,
+      LV_OPA_COVER, LV_PART_SCROLLBAR);
+
+  lv_obj_set_style_width(station_list, 4, LV_PART_SCROLLBAR);
+}
+
+static void populate_station_list(void)
+{
+  for (size_t i = 0; i < azuracast_station_count(); i++) {
+    const azuracast_station_t *station =
+      azuracast_station_at(i);
+
+    lv_obj_t *button = lv_btn_create(station_list);
+    lv_obj_remove_style_all(button);
+
+    lv_obj_set_size(button,
+        lv_pct(100), UI_STATION_HEIGHT);
+
+    lv_obj_set_style_radius(button,
+        UI_RADIUS_SMALL, 0);
+
+    lv_obj_set_style_bg_color(button,
+        UI_COLOR_SURFACE, 0);
+
+    lv_obj_set_style_bg_opa(button,
+        LV_OPA_COVER, 0);
+
+    // Pressed state
+
+    lv_obj_set_style_bg_color(button,
+        UI_COLOR_SELECTED, LV_STATE_PRESSED);
+
+    // Selected station state
+
+    lv_obj_set_style_bg_color(button,
+        UI_COLOR_SELECTED, LV_STATE_CHECKED);
+
+    lv_obj_set_style_border_color(button,
+        UI_COLOR_PRIMARY, LV_STATE_CHECKED);
+
+    lv_obj_set_style_border_width(button,
+        4, LV_STATE_CHECKED);
+
+    lv_obj_set_style_border_side(button,
+        LV_BORDER_SIDE_LEFT, LV_STATE_CHECKED);
+
+    // Station name
+
+    lv_obj_t *label = lv_label_create(button);
+
+    lv_label_set_text(label, station->name);
+    lv_obj_set_style_text_font(label, UI_FONT_STATION, 0);
+    lv_obj_set_style_text_color(label, UI_COLOR_PRIMARY, 0);
+
+    lv_obj_set_width(label, 160);
+    lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
+
+    lv_obj_align(label, LV_ALIGN_LEFT_MID, UI_SPACE_4, 0);
+
+    lv_obj_add_event_cb(button,
+        station_clicked_cb,
+        LV_EVENT_CLICKED,
+        (void *)station);
   }
 }
 
@@ -320,30 +474,9 @@ static void catalog_timer_cb(lv_timer_t *timer)
   lv_timer_del(timer);
   lv_obj_del(loading_label);
 
-  lv_obj_t *list = lv_list_create(lv_scr_act());
-
-  lv_obj_set_size(list, 360, 440);
-  lv_obj_align(list, LV_ALIGN_LEFT_MID, 20, 0);
-
-  lv_list_add_text(list, "Stations");
-
-  for (size_t i = 0; i < azuracast_station_count(); i++) {
-    const azuracast_station_t *station =
-      azuracast_station_at(i);
-
-    lv_obj_t *button = lv_list_add_btn(
-        list, NULL, station->name);
-
-    lv_obj_add_event_cb(
-        button,
-        station_clicked_cb,
-        LV_EVENT_CLICKED,
-        (void *)station
-    );
-  }
-
-  create_status_panel();
-  lv_timer_create(status_timer_cb, 500, NULL);
+  create_layout();
+  create_sidebar();
+  populate_station_list();
 }
 
 void ui_init(void)
