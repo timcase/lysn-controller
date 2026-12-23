@@ -233,6 +233,11 @@ static void parse_stations(const char *json)
 
     cJSON_Delete(root);
 
+    if (station_count == 0) {
+        ESP_LOGW(TAG, "Station catalog is empty");
+        return;
+    }
+
     ESP_LOGI(TAG, "Loaded %zu stations", station_count);
     atomic_store(&catalog_ready, true);
 }

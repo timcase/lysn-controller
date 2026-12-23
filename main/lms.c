@@ -613,6 +613,11 @@ bool lms_play(void)
   };
 
   command.connection_generation = wifi_connection_generation();
+
+  if (!wifi_is_connected()) {
+    return false;
+  }
+
   return xQueueSend(command_queue, &command, 0) == pdTRUE;
 }
 
@@ -627,6 +632,11 @@ bool lms_stop(void)
   };
 
   command.connection_generation = wifi_connection_generation();
+
+  if (!wifi_is_connected()) {
+    return false;
+  }
+
   return xQueueSend(command_queue, &command, 0) == pdTRUE;
 }
 
