@@ -49,6 +49,7 @@ static SemaphoreHandle_t status_mutex;
 static lms_status_t current_status;
 static bool status_valid = false;
 static int64_t status_updated_at_us = 0;
+static uint32_t status_connection_generation = 0;
 
 #define LMS_STATUS_MAX_AGE_US (6LL * 1000000)
 
@@ -346,6 +347,7 @@ static bool query_muting(bool *muted)
 
 static void poll_status(void)
 {
+  uint32_t generation = wifi_connection_generation();
   char body[256];
 
   snprintf(body, sizeof(body),
@@ -435,7 +437,9 @@ static void poll_status(void)
 
   current_status = status;
   status_updated_at_us = esp_timer_get_time();
-  status_valid = true;
+  status_connection_generation = generation;
+  status_valid = wifi_is_connected() &&
+  generation == wifi_connection_generation();
 
   xSemaphoreGive(status_mutex);
 }
@@ -575,6 +579,8 @@ bool lms_get_status(lms_status_t *status)
   }
 
   bool valid = status_valid &&
+  wifi_is_connected() &&
+  status_connection_generation == wifi_connection_generation() &&
   (esp_timer_get_time() - status_updated_at_us) < LMS_STATUS_MAX_AGE_US;
 
   if (valid) {

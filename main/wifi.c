@@ -8,8 +8,11 @@
 #include "nvs_flash.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
+#include <stdatomic.h>
+#include <stdint.h>
 
 static const char *TAG = "lysn_wifi";
+static _Atomic uint32_t connection_generation = 0;
 
 #define WIFI_CONNECTED_BIT BIT0
 
@@ -31,6 +34,7 @@ static void wifi_event_handler(
                event_id == WIFI_EVENT_STA_DISCONNECTED) {
 
         xEventGroupClearBits(wifi_event_group, WIFI_CONNECTED_BIT);
+        atomic_fetch_add(&connection_generation, 1);
 
         ESP_LOGW(TAG, "Disconnected, reconnecting");
         esp_wifi_connect();
@@ -107,4 +111,9 @@ void wifi_wait_connected(void)
 bool wifi_is_connected(void)
 {
   return (xEventGroupGetBits(wifi_event_group) & WIFI_CONNECTED_BIT) != 0;
+}
+
+uint32_t wifi_connection_generation(void)
+{
+  return atomic_load(&connection_generation);
 }
