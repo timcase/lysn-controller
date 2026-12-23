@@ -1,5 +1,5 @@
 #include "wifi.h"
-#include "wifi_credentials.h"
+#include "settings.h"
 
 #include "esp_wifi.h"
 #include "esp_event.h"
@@ -9,6 +9,7 @@
 #include "freertos/event_groups.h"
 #include <stdatomic.h>
 #include <stdint.h>
+#include <string.h>
 
 static const char *TAG = "lysn_wifi";
 static _Atomic uint32_t connection_generation = 0;
@@ -49,6 +50,26 @@ static void wifi_event_handler(
     }
 }
 
+/*
+ * The driver's fields need no terminator when full, so a 32 byte SSID or
+ * 64 digit key must not be truncated to make room for one.
+ */
+static void load_credentials(wifi_config_t *config)
+{
+    static settings_t settings;
+
+    ESP_ERROR_CHECK(settings_get(&settings));
+
+    memcpy(config->sta.ssid, settings.wifi_ssid,
+           strnlen(settings.wifi_ssid, sizeof(config->sta.ssid)));
+    memcpy(config->sta.password, settings.wifi_password,
+           strnlen(settings.wifi_password,
+                   sizeof(config->sta.password)));
+
+    /* Don't keep a second copy of the password around */
+    memset(&settings, 0, sizeof(settings));
+}
+
 void wifi_init(void)
 {
     wifi_event_group = xEventGroupCreate();
@@ -77,12 +98,9 @@ void wifi_init(void)
         wifi_event_handler,
         NULL));
 
-    wifi_config_t wifi_config = {
-        .sta = {
-            .ssid = WIFI_SSID,
-            .password = WIFI_PASSWORD,
-        },
-    };
+    wifi_config_t wifi_config = {0};
+
+    load_credentials(&wifi_config);
 
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wifi_config));

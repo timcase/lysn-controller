@@ -1,5 +1,7 @@
 #include "azuracast.h"
 #include "artwork.h"
+#include "endpoint.h"
+#include "settings.h"
 #include "wifi.h"
 
 #include <string.h>
@@ -17,10 +19,13 @@
 #include "cJSON.h"
 
 
-#define AZURACAST_URL "https://radio.lysn.bar/api/nowplaying"
+#define NOW_PLAYING_PATH "/api/nowplaying"
 #define RESPONSE_CAPACITY (128 * 1024)
 
 static const char *TAG = "lysn_azuracast";
+
+/* Set once by azuracast_init(), before the task starts */
+static char now_playing_url[SETTINGS_URL_SIZE + sizeof(NOW_PLAYING_PATH)];
 
 static azuracast_station_t stations[AZURACAST_MAX_STATIONS];
 static size_t station_count = 0;
@@ -258,7 +263,7 @@ static void azuracast_task(void *arg)
     }
 
     esp_http_client_config_t config = {
-        .url = AZURACAST_URL,
+        .url = now_playing_url,
         .event_handler = http_event_handler,
         .user_data = &response,
         .crt_bundle_attach = esp_crt_bundle_attach,
@@ -314,8 +319,28 @@ static void azuracast_task(void *arg)
     }
 }
 
+static bool load_url(void)
+{
+    static settings_t settings;
+
+    esp_err_t err = settings_get(&settings);
+    bool loaded = err == ESP_OK && endpoint_build(
+        now_playing_url, sizeof(now_playing_url),
+        settings.azuracast_url, NOW_PLAYING_PATH);
+
+    /* The copy holds the Wi-Fi password too */
+    memset(&settings, 0, sizeof(settings));
+
+    return loaded;
+}
+
 void azuracast_init(void)
 {
+    if (!load_url()) {
+        ESP_LOGE(TAG, "Unable to read the server URL");
+        return;
+    }
+
     now_playing_mutex = xSemaphoreCreateMutex();
 
     if (now_playing_mutex == NULL) {

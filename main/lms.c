@@ -1,4 +1,6 @@
 #include "lms.h"
+#include "endpoint.h"
+#include "settings.h"
 #include "wifi.h"
 
 #include <string.h>
@@ -15,12 +17,15 @@
 #include "esp_timer.h"
 #include "cJSON.h"
 
-#define LMS_URL "http://hancock.lan:9000/jsonrpc.js"
+#define JSONRPC_PATH "/jsonrpc.js"
 #define RESPONSE_CAPACITY 8192
 
 static const char *TAG = "lysn_lms";
 
-static char player_id[64];
+/* Both are set by lms_init(), before the task starts */
+static char jsonrpc_url[SETTINGS_URL_SIZE + sizeof(JSONRPC_PATH)];
+/* A configured ID, or else filled in by discovery */
+static char player_id[SETTINGS_LMS_PLAYER_ID_SIZE];
 static atomic_bool player_ready = false;
 
 #define LMS_COMMAND_QUEUE_SIZE 8
@@ -93,7 +98,7 @@ static cJSON *lms_request(const char *body)
   }
 
   esp_http_client_config_t config = {
-    .url = LMS_URL,
+    .url = jsonrpc_url,
     .method = HTTP_METHOD_POST,
     .event_handler = http_event_handler,
     .user_data = response,
@@ -449,9 +454,10 @@ static void lms_task(void *arg)
 {
   wifi_wait_connected();
 
-  ESP_LOGI(TAG, "Discovering LMS players");
-
-  discover_player();
+  if (!lms_player_ready()) {
+    ESP_LOGI(TAG, "Discovering LMS players");
+    discover_player();
+  }
 
   lms_command_t command;
 
@@ -503,8 +509,38 @@ static void lms_task(void *arg)
   }
 }
 
+/*
+ * A configured player is used as is, without discovery: if it is absent,
+ * requests for it fail rather than control some other player.
+ */
+static bool load_settings(void)
+{
+  static settings_t settings;
+
+  esp_err_t err = settings_get(&settings);
+  bool loaded = err == ESP_OK && endpoint_build(
+      jsonrpc_url, sizeof(jsonrpc_url),
+      settings.lms_url, JSONRPC_PATH);
+
+  if (loaded && settings.lms_player_id[0] != '\0') {
+    strlcpy(player_id, settings.lms_player_id, sizeof(player_id));
+    ESP_LOGI(TAG, "Using configured player: %s", player_id);
+    atomic_store(&player_ready, true);
+  }
+
+  /* The copy holds the Wi-Fi password too */
+  memset(&settings, 0, sizeof(settings));
+
+  return loaded;
+}
+
 void lms_init(void)
 {
+  if (!load_settings()) {
+    ESP_LOGE(TAG, "Unable to read the LMS settings");
+    return;
+  }
+
   status_mutex = xSemaphoreCreateMutex();
 
   if (status_mutex == NULL) {

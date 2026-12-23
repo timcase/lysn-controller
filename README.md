@@ -18,7 +18,8 @@ plays them on a Lyrion Music Server (LMS) player.
 - An AzuraCast server
 - A Lyrion Music Server with at least one player
 
-The controller uses the first player that LMS reports.
+The controller uses the configured player ID. If none is configured, which is
+the default, it uses the first player that LMS reports.
 
 ## Configuration
 
@@ -31,16 +32,18 @@ Create `main/wifi_credentials.h`, which Git ignores:
 #define WIFI_PASSWORD "your-password"
 ```
 
-Point the controller at your own servers by editing these definitions:
+Point the controller at your own servers by editing these defaults in
+`main/settings.c`:
 
-| Setting         | File               |
-| --------------- | ------------------ |
-| `AZURACAST_URL` | `main/azuracast.c` |
-| `LMS_URL`       | `main/lms.c`       |
+| Default                 | Server         |
+| ----------------------- | -------------- |
+| `DEFAULT_AZURACAST_URL` | AzuraCast      |
+| `DEFAULT_LMS_URL`       | LMS            |
 
-`main/settings.*` stores these values in NVS, with the definitions'
-defaults, for use by later features. The controller does not read them
-yet, so edit the files above to change what it connects to.
+The controller reads its settings from NVS at startup. A saved value
+overrides its default, and a change takes effect after a reboot. The LMS
+address must start with `http://`. There is not yet a way to edit the saved
+values on the device.
 
 ## Build and flash
 

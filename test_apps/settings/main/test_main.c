@@ -175,7 +175,12 @@ static void test_validation(void)
     CHECK(current_is(&before));
 
     for (size_t i = 0; i < sizeof(good_urls) / sizeof(*good_urls); i++) {
-        CHECK(settings_set_lms_url(good_urls[i]) == ESP_OK);
+        const char *good = good_urls[i];
+        bool https = strncmp(good, "https://", 8) == 0;
+
+        CHECK(settings_set_azuracast_url(good) == ESP_OK);
+        CHECK(settings_set_lms_url(good) ==
+              (https ? ESP_ERR_INVALID_ARG : ESP_OK));
     }
     CHECK(settings_set_wifi(repeat('s', 32), "") == ESP_OK);
     CHECK(settings_set_wifi("Caf\xc3\xa9", "8chars!!") == ESP_OK);
@@ -330,7 +335,7 @@ void app_main(void)
         test_threads();
 
         stored.values = custom;
-        strcpy(stored.values.lms_url, "not a url");
+        strcpy(stored.values.lms_url, "https://lms.example.test");
         stored.values.brightness = 0;
         write_blob(&stored, sizeof(stored));
         next_stage(3);

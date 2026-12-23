@@ -169,6 +169,12 @@ static bool valid_url(const char *url)
     return *end == '/' && url[strlen(url) - 1] != '/';
 }
 
+/* LMS is reached over plain HTTP only */
+static bool valid_lms_url(const char *url)
+{
+    return valid_url(url) && strncmp(url, "http://", 7) == 0;
+}
+
 /* lms.c puts the ID into JSON unescaped, so forbid quotes and \ */
 static bool valid_player_id(const char *player_id)
 {
@@ -203,7 +209,7 @@ uint32_t settings_validate(const settings_t *settings)
     if (!valid_url(settings->azuracast_url)) {
         invalid |= SETTINGS_FIELD_AZURACAST_URL;
     }
-    if (!valid_url(settings->lms_url)) {
+    if (!valid_lms_url(settings->lms_url)) {
         invalid |= SETTINGS_FIELD_LMS_URL;
     }
     if (!valid_player_id(settings->lms_player_id)) {
@@ -504,7 +510,7 @@ esp_err_t settings_set_azuracast_url(const char *url)
 esp_err_t settings_set_lms_url(const char *url)
 {
     return set_string(current.lms_url,
-                      sizeof(current.lms_url), url, valid_url);
+                      sizeof(current.lms_url), url, valid_lms_url);
 }
 
 esp_err_t settings_set_lms_player_id(const char *player_id)

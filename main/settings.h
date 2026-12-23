@@ -29,7 +29,7 @@ typedef struct {
     char wifi_ssid[SETTINGS_WIFI_SSID_SIZE];
     char wifi_password[SETTINGS_WIFI_PASSWORD_SIZE];
     char azuracast_url[SETTINGS_URL_SIZE];  /* base URL, no trailing / */
-    char lms_url[SETTINGS_URL_SIZE];        /* base URL, no trailing / */
+    char lms_url[SETTINGS_URL_SIZE];        /* as above, http only */
     char lms_player_id[SETTINGS_LMS_PLAYER_ID_SIZE]; /* "" = discover */
     uint8_t brightness;                     /* percent */
     uint32_t sleep_timeout_s;               /* 0 = disabled */
