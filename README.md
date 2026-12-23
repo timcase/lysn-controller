@@ -38,6 +38,10 @@ Point the controller at your own servers by editing these definitions:
 | `AZURACAST_URL` | `main/azuracast.c` |
 | `LMS_URL`       | `main/lms.c`       |
 
+`main/settings.*` stores these values in NVS, with the definitions'
+defaults, for use by later features. The controller does not read them
+yet, so edit the files above to change what it connects to.
+
 ## Build and flash
 
 With the ESP-IDF environment loaded:
