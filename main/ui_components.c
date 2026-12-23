@@ -33,6 +33,33 @@ lv_obj_t *ui_heading_create(lv_obj_t *parent, const char *text)
   return heading;
 }
 
+lv_obj_t *ui_button_create(
+    lv_obj_t *parent, const char *text, bool primary)
+{
+  lv_obj_t *button = lv_btn_create(parent);
+  lv_obj_remove_style_all(button);
+  lv_obj_set_height(button, UI_TOUCH_MIN);
+  lv_obj_set_style_opa(button, LV_OPA_40, LV_STATE_DISABLED);
+  lv_obj_set_style_radius(button, UI_RADIUS_SMALL, 0);
+  lv_obj_set_style_bg_color(button,
+      primary ? UI_COLOR_PRIMARY : UI_COLOR_SURFACE, 0);
+  lv_obj_set_style_bg_opa(button, LV_OPA_COVER, 0);
+  lv_obj_set_style_bg_color(button,
+      primary ? UI_COLOR_SECONDARY : UI_COLOR_SELECTED,
+      LV_STATE_PRESSED);
+
+  if (!primary) {
+    lv_obj_set_style_border_color(button, UI_COLOR_BORDER, 0);
+    lv_obj_set_style_border_width(button, UI_BORDER_WIDTH, 0);
+  }
+
+  lv_obj_t *label = ui_label_create(button, UI_FONT_STATION,
+      primary ? UI_COLOR_CANVAS : UI_COLOR_PRIMARY, text);
+  lv_obj_center(label);
+
+  return button;
+}
+
 lv_obj_t *ui_sidebar_create(lv_obj_t *screen)
 {
   lv_obj_t *sidebar = lv_obj_create(screen);

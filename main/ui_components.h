@@ -1,6 +1,7 @@
 #ifndef LYSN_UI_COMPONENTS_H
 #define LYSN_UI_COMPONENTS_H
 
+#include <stdbool.h>
 #include "lvgl.h"
 
 /* Building blocks shared by the screens. LVGL thread only. */
@@ -16,6 +17,13 @@ lv_obj_t *ui_label_create(
 
 /* A letter-spaced, secondary color section heading */
 lv_obj_t *ui_heading_create(lv_obj_t *parent, const char *text);
+
+/*
+ * A touch sized text button, outlined or, if primary, filled.
+ * LV_STATE_DISABLED dims it.
+ */
+lv_obj_t *ui_button_create(
+    lv_obj_t *parent, const char *text, bool primary);
 
 /* A full height, fixed width sidebar on the left */
 lv_obj_t *ui_sidebar_create(lv_obj_t *screen);

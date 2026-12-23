@@ -10,8 +10,9 @@ plays them on a Lyrion Music Server (LMS) player.
 - Now playing: artist, title, album, artwork and track progress
 - Play, stop, mute and volume control of an LMS player
 - Shows when Wi-Fi or LMS is unavailable
-- Read-only settings screens: network, AzuraCast, player, display and
-  device information. Open them with the gear button.
+- Settings screens: network, AzuraCast, player, display and device
+  information. Open them with the gear button.
+- Edit the AzuraCast and LMS server URLs on the device
 
 ## Requirements
 
@@ -42,10 +43,14 @@ Point the controller at your own servers by editing these defaults in
 | `DEFAULT_AZURACAST_URL` | AzuraCast      |
 | `DEFAULT_LMS_URL`       | LMS            |
 
+To change a server on the device, open Settings, choose AzuraCast or Player,
+and tap **Edit**. **Save and restart** stores the address and reboots;
+**Cancel** changes nothing. The address is checked for form only, so you can
+save a server that is offline, and fix it later from the same screen.
+
 The controller reads its settings from NVS at startup. A saved value
-overrides its default, and a change takes effect after a reboot. The LMS
-address must start with `http://`. There is not yet a way to edit the saved
-values on the device.
+overrides its default. The LMS address must start with `http://`. Other
+settings can't be edited on the device yet.
 
 ## Build and flash
 

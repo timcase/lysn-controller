@@ -9,6 +9,8 @@ idf_component_register(
         "ui.c"
         "ui_components.c"
         "ui_settings.c"
+        "ui_config_editor.c"
+        "ui_text_entry.c"
         "lms.c"
         "artwork.c"
         "inter_bold_28.c"

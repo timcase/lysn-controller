@@ -14,6 +14,7 @@
 #include "lms.h"
 #include "settings.h"
 #include "ui_components.h"
+#include "ui_config_editor.h"
 #include "ui_theme.h"
 #include "wifi.h"
 
@@ -25,6 +26,7 @@
   (UI_SCREEN_WIDTH - UI_SIDEBAR_WIDTH - 2 * CONTENT_MARGIN)
 #define KEY_WIDTH 160
 #define VALUE_WIDTH (CONTENT_WIDTH - KEY_WIDTH)
+#define EDIT_WIDTH 88
 
 typedef enum {
   CATEGORY_NETWORK,
@@ -93,6 +95,7 @@ static const char *const category_names[CATEGORY_COUNT] = {
 static lv_obj_t *settings_screen;
 static lv_obj_t *return_to;
 static lv_obj_t *heading;
+static lv_obj_t *read_only;
 static lv_obj_t *category_buttons[CATEGORY_COUNT];
 static lv_obj_t *pages[CATEGORY_COUNT];
 static lv_obj_t *values[ROW_COUNT];
@@ -254,11 +257,24 @@ static void select_category(category_t category)
 
   lv_label_set_text(heading, title);
   refresh();
+
+  if (category == CATEGORY_AZURACAST || category == CATEGORY_PLAYER) {
+    lv_obj_add_flag(read_only, LV_OBJ_FLAG_HIDDEN);
+  } else {
+    lv_obj_clear_flag(read_only, LV_OBJ_FLAG_HIDDEN);
+  }
 }
 
 static void category_clicked_cb(lv_event_t *event)
 {
   select_category((category_t)(uintptr_t)lv_event_get_user_data(event));
+}
+
+static void edit_clicked_cb(lv_event_t *event)
+{
+  ui_config_editor_open(
+      (ui_config_field_t)(uintptr_t)lv_event_get_user_data(event),
+      settings_screen);
 }
 
 static void back_clicked_cb(lv_event_t *event)
@@ -344,6 +360,23 @@ static lv_obj_t *create_row(lv_obj_t *page, const char *key)
   return value;
 }
 
+/* Put an Edit button at the right of the row holding value */
+static void make_editable(lv_obj_t *value, ui_config_field_t field)
+{
+  lv_obj_t *row = lv_obj_get_parent(value);
+  lv_obj_t *key = lv_obj_get_child(row, 0);
+
+  lv_obj_set_width(value, VALUE_WIDTH - EDIT_WIDTH - UI_SPACE_3);
+  lv_obj_align(key, LV_ALIGN_LEFT_MID, 0, 0);
+  lv_obj_align(value, LV_ALIGN_LEFT_MID, KEY_WIDTH, 0);
+
+  lv_obj_t *edit = ui_button_create(row, "Edit", false);
+  lv_obj_set_width(edit, EDIT_WIDTH);
+  lv_obj_align(edit, LV_ALIGN_RIGHT_MID, 0, 0);
+  lv_obj_add_event_cb(edit, edit_clicked_cb,
+      LV_EVENT_CLICKED, (void *)(uintptr_t)field);
+}
+
 static void create_content(void)
 {
   lv_obj_t *panel = ui_panel_create(settings_screen);
@@ -351,7 +384,7 @@ static void create_content(void)
   heading = ui_heading_create(panel, "");
   lv_obj_align(heading, LV_ALIGN_TOP_LEFT, CONTENT_MARGIN, 28);
 
-  lv_obj_t *read_only = ui_label_create(
+  read_only = ui_label_create(
       panel, UI_FONT_SECTION, UI_COLOR_SECONDARY, "Read only");
   lv_obj_align(read_only, LV_ALIGN_TOP_RIGHT, -CONTENT_MARGIN, 28);
 
@@ -362,6 +395,9 @@ static void create_content(void)
   for (int i = 0; i < ROW_COUNT; i++) {
     values[i] = create_row(pages[rows[i].category], rows[i].key);
   }
+
+  make_editable(values[ROW_SERVER_URL], UI_CONFIG_AZURACAST_URL);
+  make_editable(values[ROW_LMS_URL], UI_CONFIG_LMS_URL);
 
   lv_obj_t *note = ui_label_create(
       pages[CATEGORY_DISPLAY], UI_FONT_CAPTION, UI_COLOR_SECONDARY,

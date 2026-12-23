@@ -4,7 +4,8 @@
 #include "lvgl.h"
 
 /*
- * The read-only settings screen. LVGL thread only.
+ * The settings screen. Server URLs can be edited; the rest is read only.
+ * LVGL thread only.
  *
  * The screen and its refresh timer are created once and then kept, so
  * navigating only switches the active screen.
