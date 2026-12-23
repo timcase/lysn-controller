@@ -39,6 +39,7 @@ typedef struct {
     char url[LMS_URL_CAPACITY];
     int volume;
     bool muted;
+    uint32_t connection_generation;
 } lms_command_t;
 
 static QueueHandle_t command_queue;
@@ -473,8 +474,11 @@ static void lms_task(void *arg)
           &command,
           pdMS_TO_TICKS(LMS_STATUS_POLL_MS)) == pdTRUE) {
 
-      wifi_wait_connected();
-
+      if (!wifi_is_connected() ||
+        command.connection_generation != wifi_connection_generation()) {
+        ESP_LOGW(TAG, "Discarding outdated playback command");
+        continue;
+      }
 
       switch (command.type) {
         case LMS_COMMAND_PLAY_URL:
@@ -565,6 +569,12 @@ bool lms_play_url(const char *url)
 
   strlcpy(command.url, url, sizeof(command.url));
 
+  command.connection_generation = wifi_connection_generation();
+
+  if (!wifi_is_connected()) {
+    return false;
+  }
+
   return xQueueSend(command_queue, &command, 0) == pdTRUE;
 }
 
@@ -602,6 +612,7 @@ bool lms_play(void)
     .type = LMS_COMMAND_PLAY,
   };
 
+  command.connection_generation = wifi_connection_generation();
   return xQueueSend(command_queue, &command, 0) == pdTRUE;
 }
 
@@ -615,6 +626,7 @@ bool lms_stop(void)
     .type = LMS_COMMAND_STOP,
   };
 
+  command.connection_generation = wifi_connection_generation();
   return xQueueSend(command_queue, &command, 0) == pdTRUE;
 }
 
@@ -632,6 +644,12 @@ bool lms_set_volume(int volume)
         .volume = volume,
     };
 
+    command.connection_generation = wifi_connection_generation();
+
+    if (!wifi_is_connected()) {
+      return false;
+    }
+
     return xQueueSend(command_queue, &command, 0) == pdTRUE;
 }
 
@@ -645,6 +663,11 @@ bool lms_set_muting(bool muted)
         .type = LMS_COMMAND_SET_MUTING,
         .muted = muted,
     };
+    command.connection_generation = wifi_connection_generation();
+
+    if (!wifi_is_connected()) {
+      return false;
+    }
 
     return xQueueSend(command_queue, &command, 0) == pdTRUE;
 }
