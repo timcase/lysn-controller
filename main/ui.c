@@ -26,6 +26,8 @@ static lv_obj_t *duration_label;
 static lv_obj_t *sidebar;
 static lv_obj_t *station_list;
 static lv_obj_t *main_panel;
+static lv_obj_t *play_button;
+static lv_obj_t *stop_button;
 
 static lv_obj_t *artwork_image;
 static lv_img_dsc_t artwork_descriptor;
@@ -361,7 +363,7 @@ static void create_status_panel(void)
   lv_obj_clear_flag(separator, LV_OBJ_FLAG_SCROLLABLE);
 
   // Play button
-  lv_obj_t *play_button = lv_btn_create(main_panel);
+  play_button = lv_btn_create(main_panel);
   lv_obj_remove_style_all(play_button);
 
   lv_obj_set_size(play_button, 52, 52);
@@ -384,7 +386,7 @@ static void create_status_panel(void)
       play_clicked_cb, LV_EVENT_CLICKED, NULL);
 
   // Stop button
-  lv_obj_t *stop_button = lv_btn_create(main_panel);
+  stop_button = lv_btn_create(main_panel);
   lv_obj_remove_style_all(stop_button);
 
   lv_obj_set_size(stop_button, 48, 48);
@@ -480,17 +482,52 @@ static void update_selected_station(const char *url)
   }
 }
 
+static void set_controls_enabled(bool enabled)
+{
+  lv_obj_t *controls[] = {
+    play_button,
+    stop_button,
+    mute_button,
+    volume_slider
+  };
+
+  for (size_t i = 0; i < sizeof(controls) / sizeof(controls[0]); i++) {
+    if (enabled) {
+      lv_obj_clear_state(controls[i], LV_STATE_DISABLED);
+    } else {
+      lv_obj_add_state(controls[i], LV_STATE_DISABLED);
+    }
+  }
+
+  for (size_t i = 0; i < lv_obj_get_child_cnt(station_list); i++) {
+    lv_obj_t *button = lv_obj_get_child(station_list, i);
+
+    if (enabled) {
+      lv_obj_clear_state(button, LV_STATE_DISABLED);
+    } else {
+      lv_obj_add_state(button, LV_STATE_DISABLED);
+    }
+  }
+}
+
+
 static void status_timer_cb(lv_timer_t *timer)
 {
   if (!wifi_is_connected()) {
     lv_label_set_text_static(playback_label, "Wi-Fi disconnected");
+    set_controls_enabled(false);
     return;
   }
+
   lms_status_t status;
 
   if (!lms_get_status(&status)) {
+    set_controls_enabled(false);
     return;
   }
+
+  set_controls_enabled(status.connected && status.powered);
+
   update_selected_station(status.url);
 
   const char *station_name = "Unknown";
