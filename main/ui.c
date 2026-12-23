@@ -605,6 +605,15 @@ static void status_timer_cb(lv_timer_t *timer)
   if (station_id != 0 &&
       azuracast_get_now_playing(station_id, &np)) {
 
+    bool metadata_stale =
+      (esp_timer_get_time() - np.fetched_at_us) >=
+      AZURACAST_METADATA_MAX_AGE_US;
+
+    if (metadata_stale) {
+      lv_label_set_text_fmt(playback_label,
+          "%s | Metadata stale", mode);
+    }
+
     lv_label_set_text_fmt(artist_label,
         "%s", np.artist[0] ? np.artist : "Unknown");
 
@@ -617,7 +626,8 @@ static void status_timer_cb(lv_timer_t *timer)
     // Track progress
     int duration = np.duration > 0 ? np.duration : 0;
     int64_t delta_us = esp_timer_get_time() - np.fetched_at_us;
-    int delta_seconds = (int)(delta_us / 1000000);
+    int delta_seconds = (int)(
+      LV_MIN(delta_us, AZURACAST_METADATA_MAX_AGE_US) / 1000000);
 
     int elapsed = LV_CLAMP(0, np.elapsed + delta_seconds, duration);
 

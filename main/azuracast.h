@@ -6,6 +6,7 @@
 #include <stdint.h>
 
 #define AZURACAST_MAX_STATIONS 32
+#define AZURACAST_METADATA_MAX_AGE_US (30LL * 1000000)
 
 typedef struct {
     int id;
