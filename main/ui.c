@@ -652,7 +652,16 @@ static void catalog_timer_cb(lv_timer_t *timer)
 void ui_init(void)
 {
   if (lvgl_port_lock(-1)) {
-    loading_label = lv_label_create(lv_scr_act());
+    lv_obj_t *screen = lv_scr_act();
+
+    lv_obj_set_style_bg_color(screen, UI_COLOR_CANVAS, 0);
+    lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, 0);
+    lv_obj_clear_flag(screen, LV_OBJ_FLAG_SCROLLABLE);
+
+    loading_label = lv_label_create(screen);
+
+    lv_obj_set_style_text_font(loading_label, UI_FONT_BODY, 0);
+    lv_obj_set_style_text_color(loading_label, UI_COLOR_SECONDARY, 0);
 
     lv_label_set_text(loading_label, "Loading stations...");
     lv_obj_center(loading_label);
