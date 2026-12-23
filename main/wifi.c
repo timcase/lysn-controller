@@ -24,6 +24,7 @@ static void wifi_event_handler(
     if (event_base == WIFI_EVENT &&
         event_id == WIFI_EVENT_STA_START) {
 
+        ESP_ERROR_CHECK(esp_wifi_set_ps(WIFI_PS_NONE));
         esp_wifi_connect();
 
     } else if (event_base == WIFI_EVENT &&
