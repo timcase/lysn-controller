@@ -180,6 +180,7 @@ static void populate_station_list(void)
 
     lv_obj_t *button = lv_btn_create(station_list);
     lv_obj_remove_style_all(button);
+    lv_obj_set_style_opa(button, LV_OPA_40, LV_STATE_DISABLED);
 
     lv_obj_set_size(button,
         lv_pct(100), UI_STATION_HEIGHT);
@@ -365,6 +366,7 @@ static void create_status_panel(void)
   // Play button
   play_button = lv_btn_create(main_panel);
   lv_obj_remove_style_all(play_button);
+  lv_obj_set_style_opa(play_button, LV_OPA_40, LV_STATE_DISABLED);
 
   lv_obj_set_size(play_button, 52, 52);
   lv_obj_align(play_button, LV_ALIGN_TOP_LEFT, 32, 392);
@@ -388,6 +390,7 @@ static void create_status_panel(void)
   // Stop button
   stop_button = lv_btn_create(main_panel);
   lv_obj_remove_style_all(stop_button);
+  lv_obj_set_style_opa(stop_button, LV_OPA_40, LV_STATE_DISABLED);
 
   lv_obj_set_size(stop_button, 48, 48);
   lv_obj_align(stop_button, LV_ALIGN_TOP_LEFT, 95, 394);
@@ -404,6 +407,7 @@ static void create_status_panel(void)
   // Mute button
   mute_button = lv_btn_create(main_panel);
   lv_obj_remove_style_all(mute_button);
+  lv_obj_set_style_opa(mute_button, LV_OPA_40, LV_STATE_DISABLED);
 
   lv_obj_set_size(mute_button, 48, 48);
   lv_obj_align(mute_button, LV_ALIGN_TOP_LEFT, 180, 394);
@@ -422,6 +426,7 @@ static void create_status_panel(void)
   // Volume slider
   volume_slider = lv_slider_create(main_panel);
   lv_obj_remove_style_all(volume_slider);
+  lv_obj_set_style_opa(volume_slider, LV_OPA_40, LV_STATE_DISABLED);
 
   lv_obj_set_size(volume_slider, 260, 6);
   lv_obj_align(volume_slider, LV_ALIGN_TOP_LEFT, 245, 415);
