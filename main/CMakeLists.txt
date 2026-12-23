@@ -26,6 +26,8 @@ idf_component_register(
         esp_http_client
         mbedtls
         json
+        lvgl__lvgl
+        espressif__esp_lcd_touch_gt911
 )
 
 idf_component_get_property(lvgl_lib lvgl__lvgl COMPONENT_LIB)

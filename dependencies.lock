@@ -1,31 +1,10 @@
 dependencies:
-  espressif/esp_lcd_touch:
-    dependencies: []
-    source:
-      path: /home/tcase/Sites/sandbox/esp_idf/waveshare-demos/ESP32-S3-Touch-LCD-4.3B-BOX-Demo/ESP-IDF/08_lvgl_Porting/components/espressif__esp_lcd_touch
-      type: local
-    version: 1.1.2
-  espressif/esp_lcd_touch_gt911:
-    dependencies: []
-    source:
-      path: /home/tcase/Sites/sandbox/esp_idf/waveshare-demos/ESP32-S3-Touch-LCD-4.3B-BOX-Demo/ESP-IDF/08_lvgl_Porting/components/espressif__esp_lcd_touch_gt911
-      type: local
-    version: 1.1.1~1
   idf:
     source:
       type: idf
     version: 5.5.7
-  lvgl/lvgl:
-    dependencies: []
-    source:
-      path: /home/tcase/Sites/sandbox/esp_idf/waveshare-demos/ESP32-S3-Touch-LCD-4.3B-BOX-Demo/ESP-IDF/08_lvgl_Porting/components/lvgl__lvgl
-      type: local
-    version: 8.4.0
 direct_dependencies:
-- espressif/esp_lcd_touch
-- espressif/esp_lcd_touch_gt911
 - idf
-- lvgl/lvgl
-manifest_hash: 0700caf0524290293d591140c3b1b120300db17cf562d782e25447016581b18c
+manifest_hash: d94614a1179cfe70e420717c6f823ff2e8752c0c7ee24b2cd84d59be2b36d8cf
 target: esp32s3
 version: 2.0.0

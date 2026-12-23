@@ -1,10 +1,6 @@
+# LVGL and the touch drivers are bundled in ../components and required in
+# CMakeLists.txt. Listing them here would put absolute paths in
+# dependencies.lock.
 dependencies:
   idf:
     version: ">=5.1.0"
-
-  lvgl/lvgl:
-    version: ">8.3.9,<9"
-    public: true
-
-  esp_lcd_touch_gt911: "^1"
-
