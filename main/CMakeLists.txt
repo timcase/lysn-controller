@@ -8,6 +8,13 @@ idf_component_register(
         "ui.c"
         "lms.c"
         "artwork.c"
+        "inter_bold_28.c"
+        "inter_semibold_26.c"
+        "inter_medium_22.c"
+        "inter_medium_18.c"
+        "inter_regular_16.c"
+        "inter_regular_14.c"
+        "inter_semibold_12.c"
     INCLUDE_DIRS "."
     PRIV_REQUIRES
         esp_wifi
@@ -22,3 +29,8 @@ idf_component_register(
 
 idf_component_get_property(lvgl_lib lvgl__lvgl COMPONENT_LIB)
 target_compile_options(${lvgl_lib} PRIVATE -Wno-format)
+
+# lv_font_conv output defaults to "lvgl/lvgl.h", which ESP-IDF doesn't expose
+target_compile_definitions(
+    ${COMPONENT_LIB} PRIVATE LV_LVGL_H_INCLUDE_SIMPLE
+)

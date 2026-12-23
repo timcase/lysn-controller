@@ -374,7 +374,8 @@ static void create_status_panel(void)
 
   lv_obj_t *play_icon = lv_label_create(play_button);
   lv_label_set_text(play_icon, LV_SYMBOL_PLAY);
-  lv_obj_set_style_text_font(play_icon, UI_FONT_ARTIST, 0);
+
+  lv_obj_set_style_text_font(play_icon, UI_FONT_ICON, 0);
   lv_obj_set_style_text_color(play_icon, UI_COLOR_CANVAS, 0);
   lv_obj_center(play_icon);
 
@@ -390,7 +391,7 @@ static void create_status_panel(void)
 
   lv_obj_t *stop_icon = lv_label_create(stop_button);
   lv_label_set_text(stop_icon, LV_SYMBOL_STOP);
-  lv_obj_set_style_text_font(stop_icon, UI_FONT_ARTIST, 0);
+  lv_obj_set_style_text_font(stop_icon, UI_FONT_ICON, 0);
   lv_obj_set_style_text_color(stop_icon, UI_COLOR_PRIMARY, 0);
   lv_obj_center(stop_icon);
 
@@ -406,7 +407,7 @@ static void create_status_panel(void)
 
   mute_label = lv_label_create(mute_button);
   lv_label_set_text(mute_label, LV_SYMBOL_VOLUME_MAX);
-  lv_obj_set_style_text_font(mute_label, UI_FONT_ARTIST, 0);
+  lv_obj_set_style_text_font(mute_label, UI_FONT_ICON, 0);
   lv_obj_set_style_text_color(mute_label, UI_COLOR_PRIMARY, 0);
   lv_obj_center(mute_label);
 

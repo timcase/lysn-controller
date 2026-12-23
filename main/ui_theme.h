@@ -14,14 +14,23 @@
 #define UI_COLOR_PRIMARY    lv_color_hex(0xF5F5F5)
 
 /* Typography */
+LV_FONT_DECLARE(inter_bold_28);
+LV_FONT_DECLARE(inter_semibold_26);
+LV_FONT_DECLARE(inter_medium_22);
+LV_FONT_DECLARE(inter_medium_18);
+LV_FONT_DECLARE(inter_regular_16);
+LV_FONT_DECLARE(inter_regular_14);
+LV_FONT_DECLARE(inter_semibold_12);
 
-#define UI_FONT_BRAND       (&lv_font_montserrat_28)
-#define UI_FONT_TITLE       (&lv_font_montserrat_26)
-#define UI_FONT_ARTIST      (&lv_font_montserrat_22)
-#define UI_FONT_STATION     (&lv_font_montserrat_18)
-#define UI_FONT_BODY        (&lv_font_montserrat_16)
-#define UI_FONT_CAPTION     (&lv_font_montserrat_14)
-#define UI_FONT_SECTION     (&lv_font_montserrat_12)
+#define UI_FONT_BRAND       (&inter_bold_28)
+#define UI_FONT_TITLE       (&inter_semibold_26)
+#define UI_FONT_ARTIST      (&inter_medium_22)
+#define UI_FONT_STATION     (&inter_medium_18)
+#define UI_FONT_BODY        (&inter_regular_16)
+#define UI_FONT_CAPTION     (&inter_regular_14)
+#define UI_FONT_SECTION     (&inter_semibold_12)
+#define UI_FONT_ICON        (&lv_font_montserrat_22)
+
 
 /* Spacing */
 
