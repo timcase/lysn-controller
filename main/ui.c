@@ -34,6 +34,9 @@ static lv_img_dsc_t artwork_descriptor;
 
 static char requested_artwork_url[512];
 static char displayed_artwork_url[512];
+static int64_t artwork_requested_at_us = 0;
+
+#define UI_ARTWORK_RETRY_INTERVAL_US (15LL * 1000000)
 
 
 static void station_clicked_cb(lv_event_t *event)
@@ -252,7 +255,7 @@ static void create_status_panel(void)
   lv_obj_set_style_text_color(playback_label, UI_COLOR_SECONDARY, 0);
 
   lv_obj_align(playback_label,
-  LV_ALIGN_TOP_RIGHT, -28, 28);
+      LV_ALIGN_TOP_RIGHT, -28, 28);
 
   // Album artwork container
   lv_obj_t *artwork_frame = lv_obj_create(main_panel);
@@ -593,7 +596,7 @@ static void status_timer_cb(lv_timer_t *timer)
   }
 
   lv_label_set_text(mute_label,
-    status.muted ? LV_SYMBOL_MUTE : LV_SYMBOL_VOLUME_MAX);
+      status.muted ? LV_SYMBOL_MUTE : LV_SYMBOL_VOLUME_MAX);
 
   if (status.connected && status.powered) {
     lv_obj_clear_state(mute_button, LV_STATE_DISABLED);
@@ -627,7 +630,7 @@ static void status_timer_cb(lv_timer_t *timer)
     int duration = np.duration > 0 ? np.duration : 0;
     int64_t delta_us = esp_timer_get_time() - np.fetched_at_us;
     int delta_seconds = (int)(
-      LV_MIN(delta_us, AZURACAST_METADATA_MAX_AGE_US) / 1000000);
+        LV_MIN(delta_us, AZURACAST_METADATA_MAX_AGE_US) / 1000000);
 
     int elapsed = LV_CLAMP(0, np.elapsed + delta_seconds, duration);
 
@@ -639,17 +642,33 @@ static void status_timer_cb(lv_timer_t *timer)
 
 
     lv_label_set_text_fmt(elapsed_label,
-    "%d:%02d", elapsed / 60, elapsed % 60);
+        "%d:%02d", elapsed / 60, elapsed % 60);
 
     lv_label_set_text_fmt(duration_label,
-    "%d:%02d", duration / 60, duration % 60);
+        "%d:%02d", duration / 60, duration % 60);
 
     // Request artwork
-    if (strcmp(requested_artwork_url, np.art_url) != 0) {
+    int64_t now_us = esp_timer_get_time();
+
+    bool artwork_missing =
+      strcmp(displayed_artwork_url, np.art_url) != 0;
+
+    bool artwork_changed =
+      strcmp(requested_artwork_url, np.art_url) != 0;
+
+    bool retry_due =
+      (now_us - artwork_requested_at_us) >=
+      UI_ARTWORK_RETRY_INTERVAL_US;
+
+    if (np.art_url[0] != '\0' &&
+        artwork_missing &&
+        (artwork_changed || retry_due)) {
       if (artwork_request(np.art_url)) {
         strlcpy(requested_artwork_url,
             np.art_url,
             sizeof(requested_artwork_url));
+
+        artwork_requested_at_us = now_us;
       }
     }
 
