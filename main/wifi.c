@@ -9,6 +9,7 @@
 #include "freertos/event_groups.h"
 #include <stdatomic.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 
 static const char *TAG = "lysn_wifi";
@@ -17,6 +18,7 @@ static _Atomic uint32_t connection_generation = 0;
 #define WIFI_CONNECTED_BIT BIT0
 
 static EventGroupHandle_t wifi_event_group;
+static esp_netif_t *sta_netif;
 
 static void wifi_event_handler(
     void *arg,
@@ -77,7 +79,8 @@ void wifi_init(void)
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
 
-    esp_netif_create_default_wifi_sta();
+    sta_netif = esp_netif_create_default_wifi_sta();
+    configASSERT(sta_netif != NULL);
 
     /* The driver logs the SSID at info level */
     esp_log_level_set("wifi", ESP_LOG_WARN);
@@ -121,6 +124,32 @@ void wifi_wait_connected(void)
 bool wifi_is_connected(void)
 {
   return (xEventGroupGetBits(wifi_event_group) & WIFI_CONNECTED_BIT) != 0;
+}
+
+void wifi_get_info(wifi_info_t *info)
+{
+  memset(info, 0, sizeof(*info));
+  info->connected = wifi_is_connected();
+
+  uint8_t mac[6];
+
+  if (esp_wifi_get_mac(WIFI_IF_STA, mac) == ESP_OK) {
+    snprintf(info->mac, sizeof(info->mac),
+        "%02X:%02X:%02X:%02X:%02X:%02X",
+        mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+  }
+
+  if (!info->connected) {
+    return;
+  }
+
+  esp_netif_ip_info_t ip;
+
+  if (esp_netif_get_ip_info(sta_netif, &ip) == ESP_OK) {
+    snprintf(info->ip, sizeof(info->ip), IPSTR, IP2STR(&ip.ip));
+  }
+
+  info->has_rssi = esp_wifi_sta_get_rssi(&info->rssi) == ESP_OK;
 }
 
 uint32_t wifi_connection_generation(void)

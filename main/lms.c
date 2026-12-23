@@ -406,6 +406,14 @@ static void poll_status(void)
   status.powered = cJSON_IsNumber(power) &&
     power->valueint == 1;
 
+  cJSON *name =
+    cJSON_GetObjectItemCaseSensitive(result, "player_name");
+
+  if (cJSON_IsString(name)) {
+    strlcpy(status.player_name, name->valuestring,
+        sizeof(status.player_name));
+  }
+
   cJSON *connected =
     cJSON_GetObjectItemCaseSensitive(result, "player_connected");
 

@@ -15,7 +15,16 @@ typedef struct {
     char listen_url[256];
 } azuracast_station_t;
 
+typedef enum {
+    AZURACAST_SERVER_CHECKING,  /* no result on this connection yet */
+    AZURACAST_SERVER_AVAILABLE,
+    AZURACAST_SERVER_UNAVAILABLE,
+} azuracast_server_t;
+
 void azuracast_init(void);
+
+/* The result of the latest request. Never blocks. */
+azuracast_server_t azuracast_server_status(void);
 
 size_t azuracast_station_count(void);
 const azuracast_station_t *azuracast_station_at(size_t index);

@@ -7,6 +7,8 @@ idf_component_register(
         "wifi.c"
         "azuracast.c"
         "ui.c"
+        "ui_components.c"
+        "ui_settings.c"
         "lms.c"
         "artwork.c"
         "inter_bold_28.c"
@@ -23,6 +25,7 @@ idf_component_register(
         esp_event
         esp_netif
         nvs_flash
+        esp_app_format
         esp_http_client
         mbedtls
         json

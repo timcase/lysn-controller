@@ -10,6 +10,8 @@ plays them on a Lyrion Music Server (LMS) player.
 - Now playing: artist, title, album, artwork and track progress
 - Play, stop, mute and volume control of an LMS player
 - Shows when Wi-Fi or LMS is unavailable
+- Read-only settings screens: network, AzuraCast, player, display and
+  device information. Open them with the gear button.
 
 ## Requirements
 

@@ -1,0 +1,424 @@
+#include "ui_settings.h"
+
+#include <ctype.h>
+#include <inttypes.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "esp_app_desc.h"
+#include "esp_heap_caps.h"
+#include "esp_idf_version.h"
+#include "esp_timer.h"
+
+#include "azuracast.h"
+#include "lms.h"
+#include "settings.h"
+#include "ui_components.h"
+#include "ui_theme.h"
+#include "wifi.h"
+
+#define REFRESH_MS 500
+
+#define CONTENT_MARGIN 28
+#define CONTENT_TOP 66
+#define CONTENT_WIDTH \
+  (UI_SCREEN_WIDTH - UI_SIDEBAR_WIDTH - 2 * CONTENT_MARGIN)
+#define KEY_WIDTH 160
+#define VALUE_WIDTH (CONTENT_WIDTH - KEY_WIDTH)
+
+typedef enum {
+  CATEGORY_NETWORK,
+  CATEGORY_AZURACAST,
+  CATEGORY_PLAYER,
+  CATEGORY_DISPLAY,
+  CATEGORY_ABOUT,
+  CATEGORY_COUNT,
+} category_t;
+
+/* The rows whose values are filled in by the refresh functions */
+typedef enum {
+  ROW_SSID,
+  ROW_WIFI_STATUS,
+  ROW_IP,
+  ROW_SIGNAL,
+  ROW_MAC,
+  ROW_SERVER_URL,
+  ROW_SERVER_STATUS,
+  ROW_STATIONS,
+  ROW_LMS_URL,
+  ROW_PLAYER_NAME,
+  ROW_PLAYER_ID,
+  ROW_PLAYER_STATUS,
+  ROW_BRIGHTNESS,
+  ROW_SLEEP,
+  ROW_FIRMWARE,
+  ROW_IDF,
+  ROW_UPTIME,
+  ROW_MEMORY,
+  ROW_COUNT,
+} row_t;
+
+static const struct {
+  category_t category;
+  const char *key;
+} rows[ROW_COUNT] = {
+  [ROW_SSID] = { CATEGORY_NETWORK, "Network name" },
+  [ROW_WIFI_STATUS] = { CATEGORY_NETWORK, "Status" },
+  [ROW_IP] = { CATEGORY_NETWORK, "IP address" },
+  [ROW_SIGNAL] = { CATEGORY_NETWORK, "Signal strength" },
+  [ROW_MAC] = { CATEGORY_NETWORK, "MAC address" },
+  [ROW_SERVER_URL] = { CATEGORY_AZURACAST, "Server URL" },
+  [ROW_SERVER_STATUS] = { CATEGORY_AZURACAST, "Status" },
+  [ROW_STATIONS] = { CATEGORY_AZURACAST, "Stations" },
+  [ROW_LMS_URL] = { CATEGORY_PLAYER, "LMS server URL" },
+  [ROW_PLAYER_NAME] = { CATEGORY_PLAYER, "Player name" },
+  [ROW_PLAYER_ID] = { CATEGORY_PLAYER, "Player ID" },
+  [ROW_PLAYER_STATUS] = { CATEGORY_PLAYER, "Status" },
+  [ROW_BRIGHTNESS] = { CATEGORY_DISPLAY, "Brightness" },
+  [ROW_SLEEP] = { CATEGORY_DISPLAY, "Sleep timeout" },
+  [ROW_FIRMWARE] = { CATEGORY_ABOUT, "Firmware" },
+  [ROW_IDF] = { CATEGORY_ABOUT, "ESP-IDF" },
+  [ROW_UPTIME] = { CATEGORY_ABOUT, "Uptime" },
+  [ROW_MEMORY] = { CATEGORY_ABOUT, "Free memory" },
+};
+
+static const char *const category_names[CATEGORY_COUNT] = {
+  [CATEGORY_NETWORK] = "Network",
+  [CATEGORY_AZURACAST] = "AzuraCast",
+  [CATEGORY_PLAYER] = "Player",
+  [CATEGORY_DISPLAY] = "Display",
+  [CATEGORY_ABOUT] = "About",
+};
+
+static lv_obj_t *settings_screen;
+static lv_obj_t *return_to;
+static lv_obj_t *heading;
+static lv_obj_t *category_buttons[CATEGORY_COUNT];
+static lv_obj_t *pages[CATEGORY_COUNT];
+static lv_obj_t *values[ROW_COUNT];
+static category_t selected = CATEGORY_NETWORK;
+
+/* Unchanged text is left alone so that it isn't redrawn */
+static void set_value(row_t row, const char *text)
+{
+  if (strcmp(lv_label_get_text(values[row]), text) != 0) {
+    lv_label_set_text(values[row], text);
+  }
+}
+
+static void refresh_network(void)
+{
+  wifi_info_t info;
+  char signal[32] = "--";
+
+  wifi_get_info(&info);
+
+  if (info.has_rssi) {
+    const char *quality = info.rssi >= -60 ? "Good"
+      : info.rssi >= -75 ? "Fair" : "Weak";
+
+    snprintf(signal, sizeof(signal), "%d dBm (%s)", info.rssi, quality);
+  }
+
+  set_value(ROW_WIFI_STATUS,
+      info.connected ? "Connected" : "Disconnected");
+  set_value(ROW_IP, info.ip[0] ? info.ip : "--");
+  set_value(ROW_SIGNAL, signal);
+  set_value(ROW_MAC, info.mac[0] ? info.mac : "--");
+}
+
+static void refresh_azuracast(void)
+{
+  azuracast_server_t server = azuracast_server_status();
+  const char *status = "Checking...";
+
+  if (!wifi_is_connected()) {
+    status = "Unavailable (no Wi-Fi)";
+  } else if (server == AZURACAST_SERVER_AVAILABLE) {
+    status = "Available";
+  } else if (server == AZURACAST_SERVER_UNAVAILABLE) {
+    status = "Unavailable";
+  }
+
+  set_value(ROW_SERVER_STATUS, status);
+
+  /* The count is only stable once the catalog is ready */
+  if (azuracast_catalog_ready()) {
+    char count[16];
+
+    snprintf(count, sizeof(count), "%u",
+        (unsigned)azuracast_station_count());
+    set_value(ROW_STATIONS, count);
+  } else {
+    set_value(ROW_STATIONS,
+        server == AZURACAST_SERVER_AVAILABLE ? "0" : "Not loaded");
+  }
+}
+
+static void refresh_player(void)
+{
+  lms_status_t player;
+  bool online = wifi_is_connected();
+  bool known = online && lms_get_status(&player);
+  const char *status = "Connected";
+
+  if (!online) {
+    status = "Unavailable (no Wi-Fi)";
+  } else if (!known) {
+    status = "LMS unavailable";
+  } else if (!player.connected) {
+    status = "Player disconnected";
+  } else if (!player.powered) {
+    status = "Connected, powered off";
+  }
+
+  set_value(ROW_PLAYER_STATUS, status);
+  set_value(ROW_PLAYER_NAME,
+      known && player.player_name[0] ? player.player_name : "--");
+
+  /* A configured ID is ready at once; otherwise LMS must report one */
+  const char *id = lms_player_id();
+
+  set_value(ROW_PLAYER_ID, id != NULL ? id : "Not discovered yet");
+}
+
+static void refresh_about(void)
+{
+  char text[64];
+  uint64_t seconds = (uint64_t)esp_timer_get_time() / 1000000;
+
+  snprintf(text, sizeof(text), "%" PRIu64 "d %02u:%02u:%02u",
+      seconds / 86400,
+      (unsigned)(seconds / 3600 % 24),
+      (unsigned)(seconds / 60 % 60),
+      (unsigned)(seconds % 60));
+  set_value(ROW_UPTIME, text);
+
+  snprintf(text, sizeof(text), "%u KB internal, %u KB PSRAM",
+      (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
+      (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024));
+  set_value(ROW_MEMORY, text);
+}
+
+/* Update the live values of the visible page */
+static void refresh(void)
+{
+  switch (selected) {
+    case CATEGORY_NETWORK:
+      refresh_network();
+      break;
+    case CATEGORY_AZURACAST:
+      refresh_azuracast();
+      break;
+    case CATEGORY_PLAYER:
+      refresh_player();
+      break;
+    case CATEGORY_ABOUT:
+      refresh_about();
+      break;
+    default:
+      break;
+  }
+}
+
+static void refresh_timer_cb(lv_timer_t *timer)
+{
+  if (lv_scr_act() == settings_screen) {
+    refresh();
+  }
+}
+
+static void select_category(category_t category)
+{
+  selected = category;
+
+  for (int i = 0; i < CATEGORY_COUNT; i++) {
+    if (i == category) {
+      lv_obj_add_state(category_buttons[i], LV_STATE_CHECKED);
+      lv_obj_clear_flag(pages[i], LV_OBJ_FLAG_HIDDEN);
+    } else {
+      lv_obj_clear_state(category_buttons[i], LV_STATE_CHECKED);
+      lv_obj_add_flag(pages[i], LV_OBJ_FLAG_HIDDEN);
+    }
+  }
+
+  lv_obj_scroll_to_y(pages[category], 0, LV_ANIM_OFF);
+
+  char title[16];
+
+  strlcpy(title, category_names[category], sizeof(title));
+
+  for (char *c = title; *c != '\0'; c++) {
+    *c = (char)toupper((unsigned char)*c);
+  }
+
+  lv_label_set_text(heading, title);
+  refresh();
+}
+
+static void category_clicked_cb(lv_event_t *event)
+{
+  select_category((category_t)(uintptr_t)lv_event_get_user_data(event));
+}
+
+static void back_clicked_cb(lv_event_t *event)
+{
+  lv_scr_load(return_to);
+}
+
+static void create_sidebar(void)
+{
+  lv_obj_t *sidebar = ui_sidebar_create(settings_screen);
+
+  // Return to now playing
+
+  lv_obj_t *back = lv_btn_create(sidebar);
+  lv_obj_remove_style_all(back);
+  lv_obj_set_size(back,
+      UI_SIDEBAR_WIDTH - 2 * UI_SPACE_3, UI_TOUCH_MIN);
+  lv_obj_align(back, LV_ALIGN_TOP_LEFT, UI_SPACE_3, UI_SPACE_2);
+  lv_obj_set_style_radius(back, UI_RADIUS_SMALL, 0);
+  lv_obj_set_style_bg_color(back,
+      UI_COLOR_SELECTED, LV_STATE_PRESSED);
+  lv_obj_set_style_bg_opa(back, LV_OPA_COVER, LV_STATE_PRESSED);
+  lv_obj_add_event_cb(back, back_clicked_cb, LV_EVENT_CLICKED, NULL);
+
+  lv_obj_t *arrow = ui_label_create(
+      back, UI_FONT_ICON, UI_COLOR_PRIMARY, LV_SYMBOL_LEFT);
+  lv_obj_align(arrow, LV_ALIGN_LEFT_MID, UI_SPACE_3, 0);
+
+  lv_obj_t *label = ui_label_create(
+      back, UI_FONT_STATION, UI_COLOR_PRIMARY, "Now playing");
+  lv_obj_align(label, LV_ALIGN_LEFT_MID, 40, 0);
+
+  lv_obj_t *title = ui_heading_create(sidebar, "SETTINGS");
+  lv_obj_align(title, LV_ALIGN_TOP_LEFT, 24, 72);
+
+  // Categories
+
+  lv_obj_t *list = ui_sidebar_list_create(sidebar);
+
+  for (int i = 0; i < CATEGORY_COUNT; i++) {
+    category_buttons[i] =
+      ui_list_button_create(list, category_names[i]);
+
+    lv_obj_add_event_cb(category_buttons[i], category_clicked_cb,
+        LV_EVENT_CLICKED, (void *)(uintptr_t)i);
+  }
+}
+
+static lv_obj_t *create_page(lv_obj_t *panel)
+{
+  lv_obj_t *page = lv_obj_create(panel);
+  lv_obj_remove_style_all(page);
+
+  lv_obj_set_size(page, CONTENT_WIDTH, UI_SCREEN_HEIGHT - CONTENT_TOP);
+  lv_obj_align(page, LV_ALIGN_TOP_LEFT, CONTENT_MARGIN, CONTENT_TOP);
+  lv_obj_set_flex_flow(page, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_scroll_dir(page, LV_DIR_VER);
+
+  return page;
+}
+
+static lv_obj_t *create_row(lv_obj_t *page, const char *key)
+{
+  lv_obj_t *row = lv_obj_create(page);
+  lv_obj_remove_style_all(row);
+  lv_obj_set_size(row, CONTENT_WIDTH, LV_SIZE_CONTENT);
+  lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_style_pad_ver(row, UI_SPACE_4, 0);
+  lv_obj_set_style_border_color(row, UI_COLOR_BORDER, 0);
+  lv_obj_set_style_border_width(row, UI_BORDER_WIDTH, 0);
+  lv_obj_set_style_border_side(row, LV_BORDER_SIDE_BOTTOM, 0);
+
+  lv_obj_t *label = ui_label_create(
+      row, UI_FONT_BODY, UI_COLOR_SECONDARY, key);
+  lv_obj_align(label, LV_ALIGN_TOP_LEFT, 0, 0);
+
+  lv_obj_t *value = ui_label_create(
+      row, UI_FONT_BODY, UI_COLOR_PRIMARY, "--");
+  lv_obj_set_width(value, VALUE_WIDTH);
+  lv_label_set_long_mode(value, LV_LABEL_LONG_WRAP);
+  lv_obj_align(value, LV_ALIGN_TOP_LEFT, KEY_WIDTH, 0);
+
+  return value;
+}
+
+static void create_content(void)
+{
+  lv_obj_t *panel = ui_panel_create(settings_screen);
+
+  heading = ui_heading_create(panel, "");
+  lv_obj_align(heading, LV_ALIGN_TOP_LEFT, CONTENT_MARGIN, 28);
+
+  lv_obj_t *read_only = ui_label_create(
+      panel, UI_FONT_SECTION, UI_COLOR_SECONDARY, "Read only");
+  lv_obj_align(read_only, LV_ALIGN_TOP_RIGHT, -CONTENT_MARGIN, 28);
+
+  for (int i = 0; i < CATEGORY_COUNT; i++) {
+    pages[i] = create_page(panel);
+  }
+
+  for (int i = 0; i < ROW_COUNT; i++) {
+    values[i] = create_row(pages[rows[i].category], rows[i].key);
+  }
+
+  lv_obj_t *note = ui_label_create(
+      pages[CATEGORY_DISPLAY], UI_FONT_CAPTION, UI_COLOR_SECONDARY,
+      "Brightness and sleep timeout are not yet applied.");
+  lv_obj_set_style_pad_top(note, UI_SPACE_4, 0);
+}
+
+/* Fill in the values that only change across a reboot */
+static void show_configuration(void)
+{
+  /* Static to spare the LVGL task's stack */
+  static settings_t settings;
+
+  if (settings_get(&settings) == ESP_OK) {
+    char text[32];
+
+    set_value(ROW_SSID, settings.wifi_ssid);
+    set_value(ROW_SERVER_URL, settings.azuracast_url);
+    set_value(ROW_LMS_URL, settings.lms_url);
+
+    snprintf(text, sizeof(text), "%u%%", settings.brightness);
+    set_value(ROW_BRIGHTNESS, text);
+
+    if (settings.sleep_timeout_s == 0) {
+      strlcpy(text, "Never", sizeof(text));
+    } else {
+      snprintf(text, sizeof(text), "%" PRIu32 " seconds",
+          settings.sleep_timeout_s);
+    }
+
+    set_value(ROW_SLEEP, text);
+  }
+
+  /* The copy holds the Wi-Fi password, which is never displayed */
+  memset(&settings, 0, sizeof(settings));
+
+  set_value(ROW_FIRMWARE, esp_app_get_description()->version);
+  set_value(ROW_IDF, esp_get_idf_version());
+}
+
+void ui_settings_create(lv_obj_t *return_screen)
+{
+  return_to = return_screen;
+
+  settings_screen = lv_obj_create(NULL);
+  ui_style_screen(settings_screen);
+
+  create_sidebar();
+  create_content();
+  show_configuration();
+  select_category(CATEGORY_NETWORK);
+
+  lv_timer_create(refresh_timer_cb, REFRESH_MS, NULL);
+}
+
+void ui_settings_show(void)
+{
+  refresh();
+  lv_scr_load(settings_screen);
+}

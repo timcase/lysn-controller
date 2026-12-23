@@ -17,6 +17,7 @@ typedef struct {
     bool powered;
     bool connected;
     char url[256];
+    char player_name[64];  /* "" if LMS didn't report one */
 } lms_status_t;
 
 void lms_init(void);

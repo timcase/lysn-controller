@@ -33,6 +33,12 @@ static atomic_bool catalog_ready = false;
 
 #define AZURACAST_POLL_MS 10000
 
+/*
+ * The latest request's result and the Wi-Fi connection it was made on,
+ * packed so that they are read together.
+ */
+static _Atomic uint32_t server_result = AZURACAST_SERVER_CHECKING;
+
 static SemaphoreHandle_t now_playing_mutex;
 
 static azuracast_now_playing_t
@@ -92,14 +98,14 @@ static int get_json_int(cJSON *object, const char *key)
     return cJSON_IsNumber(value) ? value->valueint : 0;
 }
 
-static void parse_now_playing(const char *json)
+static bool parse_now_playing(const char *json)
 {
     cJSON *root = cJSON_Parse(json);
 
     if (!cJSON_IsArray(root)) {
         ESP_LOGE(TAG, "Invalid now-playing response");
         cJSON_Delete(root);
-        return;
+        return false;
     }
 
     azuracast_now_playing_t *snapshot = heap_caps_calloc(
@@ -111,7 +117,7 @@ static void parse_now_playing(const char *json)
     if (snapshot == NULL) {
         ESP_LOGE(TAG, "Unable to allocate metadata snapshot");
         cJSON_Delete(root);
-        return;
+        return true;
     }
 
     size_t count = 0;
@@ -177,6 +183,7 @@ static void parse_now_playing(const char *json)
     }
 
     free(snapshot);
+    return true;
 }
 
 static void parse_stations(const char *json)
@@ -247,6 +254,15 @@ static void parse_stations(const char *json)
     atomic_store(&catalog_ready, true);
 }
 
+static void set_server_result(uint32_t generation, bool available)
+{
+    azuracast_server_t status = available
+        ? AZURACAST_SERVER_AVAILABLE
+        : AZURACAST_SERVER_UNAVAILABLE;
+
+    atomic_store(&server_result, generation << 2 | status);
+}
+
 static void azuracast_task(void *arg)
 {
     response_t response = {
@@ -283,6 +299,9 @@ static void azuracast_task(void *arg)
             client = esp_http_client_init(&config);
         }
 
+        uint32_t generation = wifi_connection_generation();
+        bool available = false;
+
         if (client != NULL) {
             int64_t started_at = esp_timer_get_time();
 
@@ -304,7 +323,7 @@ static void azuracast_task(void *arg)
                     parse_stations(response.data);
                 }
 
-                parse_now_playing(response.data);
+                available = parse_now_playing(response.data);
             }
 
             if (err != ESP_OK || response.overflow) {
@@ -314,6 +333,8 @@ static void azuracast_task(void *arg)
         } else {
             ESP_LOGE(TAG, "Unable to initialize HTTP client");
         }
+
+        set_server_result(generation, available);
 
         vTaskDelay(pdMS_TO_TICKS(AZURACAST_POLL_MS));
     }
@@ -361,6 +382,17 @@ void azuracast_init(void)
         vSemaphoreDelete(now_playing_mutex);
         now_playing_mutex = NULL;
     }
+}
+
+azuracast_server_t azuracast_server_status(void)
+{
+    uint32_t result = atomic_load(&server_result);
+
+    if (result >> 2 != (wifi_connection_generation() & 0x3fffffff)) {
+        return AZURACAST_SERVER_CHECKING;
+    }
+
+    return result & 3;
 }
 
 size_t azuracast_station_count(void)
