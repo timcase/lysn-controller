@@ -12,6 +12,7 @@
 #include "freertos/task.h"
 #include "esp_http_client.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "cJSON.h"
 
 #define LMS_URL "http://hancock.lan:9000/jsonrpc.js"
@@ -47,6 +48,9 @@ static QueueHandle_t command_queue;
 static SemaphoreHandle_t status_mutex;
 static lms_status_t current_status;
 static bool status_valid = false;
+static int64_t status_updated_at_us = 0;
+
+#define LMS_STATUS_MAX_AGE_US (6LL * 1000000)
 
 
 typedef struct {
@@ -430,6 +434,7 @@ static void poll_status(void)
   xSemaphoreTake(status_mutex, portMAX_DELAY);
 
   current_status = status;
+  status_updated_at_us = esp_timer_get_time();
   status_valid = true;
 
   xSemaphoreGive(status_mutex);
@@ -569,7 +574,8 @@ bool lms_get_status(lms_status_t *status)
     return false;
   }
 
-  bool valid = status_valid;
+  bool valid = status_valid &&
+  (esp_timer_get_time() - status_updated_at_us) < LMS_STATUS_MAX_AGE_US;
 
   if (valid) {
     *status = current_status;

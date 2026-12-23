@@ -527,6 +527,7 @@ static void status_timer_cb(lv_timer_t *timer)
   lms_status_t status;
 
   if (!lms_get_status(&status)) {
+    lv_label_set_text_static(playback_label, "LMS unavailable");
     set_controls_enabled(false);
     return;
   }
