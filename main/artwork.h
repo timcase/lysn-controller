@@ -7,6 +7,7 @@
 void artwork_init(void);
 
 bool artwork_request(const char *url);
+bool artwork_prefetch(const char *url);
 
 bool artwork_get(const char *url, lv_img_dsc_t *image);
 

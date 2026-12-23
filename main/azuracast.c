@@ -1,4 +1,5 @@
 #include "azuracast.h"
+#include "artwork.h"
 #include "wifi.h"
 
 #include <string.h>
@@ -165,6 +166,10 @@ static void parse_now_playing(const char *json)
     now_playing_count = count;
 
     xSemaphoreGive(now_playing_mutex);
+
+    for (size_t i = 0; i < count; i++) {
+        artwork_prefetch(snapshot[i].art_url);
+    }
 
     free(snapshot);
 }

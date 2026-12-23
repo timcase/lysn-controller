@@ -27,10 +27,22 @@ typedef struct {
 } artwork_request_t;
 
 static QueueHandle_t artwork_queue;
+
+#define ARTWORK_PREFETCH_CAPACITY 8
+
+static QueueHandle_t artwork_prefetch_queue;
 static SemaphoreHandle_t artwork_mutex;
 
-static char cached_url[ARTWORK_URL_CAPACITY];
-static lv_img_dsc_t cached_image;
+#define ARTWORK_CACHE_CAPACITY 8
+
+typedef struct {
+  char url[ARTWORK_URL_CAPACITY];
+  lv_img_dsc_t image;
+  uint64_t last_used;
+} artwork_cache_entry_t;
+
+static artwork_cache_entry_t cache[ARTWORK_CACHE_CAPACITY];
+static uint64_t cache_clock = 0;
 
 static uint16_t *display_pixels;
 #define ARTWORK_MAX_PIXELS (320 * 320)
@@ -261,6 +273,10 @@ void artwork_init(void)
   artwork_queue = xQueueCreate(
       1, sizeof(artwork_request_t));
 
+  artwork_prefetch_queue = xQueueCreate(
+    ARTWORK_PREFETCH_CAPACITY,
+    sizeof(artwork_request_t));
+
   display_pixels = heap_caps_malloc(
       ARTWORK_MAX_PIXELS * sizeof(uint16_t),
       MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT
@@ -268,6 +284,7 @@ void artwork_init(void)
 
   if (artwork_mutex == NULL ||
       artwork_queue == NULL ||
+      artwork_prefetch_queue == NULL ||
       display_pixels == NULL) {
     goto fail;
   }
@@ -293,8 +310,42 @@ fail:
     artwork_queue = NULL;
   }
 
+  if (artwork_prefetch_queue != NULL) {
+    vQueueDelete(artwork_prefetch_queue);
+    artwork_prefetch_queue = NULL;
+  }
+
   free(display_pixels);
   display_pixels = NULL;
+}
+
+static artwork_cache_entry_t *cache_find(const char *url)
+{
+  for (size_t i = 0; i < ARTWORK_CACHE_CAPACITY; i++) {
+    if (cache[i].image.data != NULL &&
+        strcmp(cache[i].url, url) == 0) {
+      return &cache[i];
+    }
+  }
+
+  return NULL;
+}
+
+static artwork_cache_entry_t *cache_select_slot(void)
+{
+  artwork_cache_entry_t *oldest = &cache[0];
+
+  for (size_t i = 0; i < ARTWORK_CACHE_CAPACITY; i++) {
+    if (cache[i].image.data == NULL) {
+      return &cache[i];
+    }
+
+    if (cache[i].last_used < oldest->last_used) {
+      oldest = &cache[i];
+    }
+  }
+
+  return oldest;
 }
 
 bool artwork_get(const char *url, lv_img_dsc_t *image)
@@ -308,15 +359,17 @@ bool artwork_get(const char *url, lv_img_dsc_t *image)
     return false;
   }
 
-  bool found = cached_image.data != NULL &&
-    strcmp(cached_url, url) == 0;
+  artwork_cache_entry_t *entry = cache_find(url);
+  bool found = entry != NULL;
 
   if (found) {
-    memcpy(display_pixels,
-        cached_image.data,
-        cached_image.data_size);
+    entry->last_used = ++cache_clock;
 
-    *image = cached_image;
+    memcpy(display_pixels,
+        entry->image.data,
+        entry->image.data_size);
+
+    *image = entry->image;
     image->data = (const uint8_t *)display_pixels;
   }
 
@@ -341,6 +394,34 @@ bool artwork_request(const char *url)
   return xQueueOverwrite(artwork_queue, &request) == pdPASS;
 }
 
+bool artwork_prefetch(const char *url)
+{
+  if (artwork_prefetch_queue == NULL ||
+      url == NULL ||
+      url[0] == '\0' ||
+      strlen(url) >= ARTWORK_URL_CAPACITY) {
+    return false;
+  }
+
+  if (xSemaphoreTake(artwork_mutex, 0) != pdTRUE) {
+    return false;
+  }
+
+  bool already_cached = cache_find(url) != NULL;
+
+  xSemaphoreGive(artwork_mutex);
+
+  if (already_cached) {
+    return true;
+  }
+
+  artwork_request_t request = {0};
+
+  strlcpy(request.url, url, sizeof(request.url));
+
+  return xQueueSend(artwork_prefetch_queue, &request, 0) == pdPASS;
+}
+
 static void artwork_task(void *arg)
 {
   artwork_response_t response = {
@@ -359,16 +440,21 @@ static void artwork_task(void *arg)
   artwork_request_t request;
 
   while (true) {
-    if (xQueueReceive(artwork_queue, &request,
-          portMAX_DELAY) != pdTRUE) {
-      continue;
+    if (xQueueReceive(artwork_queue, &request, 0) != pdTRUE) {
+      if (xQueueReceive(artwork_prefetch_queue, &request, 0) != pdTRUE) {
+        vTaskDelay(pdMS_TO_TICKS(50));
+        continue;
+      }
     }
 
     xSemaphoreTake(artwork_mutex, portMAX_DELAY);
 
-    bool already_cached =
-      cached_image.data != NULL &&
-      strcmp(cached_url, request.url) == 0;
+    artwork_cache_entry_t *existing = cache_find(request.url);
+    bool already_cached = existing != NULL;
+
+    if (already_cached) {
+      existing->last_used = ++cache_clock;
+    }
 
     xSemaphoreGive(artwork_mutex);
 
@@ -397,9 +483,14 @@ static void artwork_task(void *arg)
 
     xSemaphoreTake(artwork_mutex, portMAX_DELAY);
 
-    free((void *)cached_image.data);
+    artwork_cache_entry_t *entry = cache_select_slot();
 
-    cached_image = (lv_img_dsc_t) {
+    if (entry->image.data != NULL) {
+      ESP_LOGI(TAG, "Evicting cached artwork: %s", entry->url);
+      free((void *)entry->image.data);
+    }
+
+    entry->image = (lv_img_dsc_t) {
       .header.cf = LV_IMG_CF_TRUE_COLOR,
       .header.w = ctx.width,
       .header.h = ctx.height,
@@ -407,7 +498,10 @@ static void artwork_task(void *arg)
       .data = (const uint8_t *)ctx.pixels
     };
 
-    strlcpy(cached_url, request.url, sizeof(cached_url));
+    strlcpy(entry->url, request.url, sizeof(entry->url));
+    entry->last_used = ++cache_clock;
+
+    ESP_LOGI(TAG, "Artwork added to cache");
 
     xSemaphoreGive(artwork_mutex);
   }
