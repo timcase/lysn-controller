@@ -712,14 +712,30 @@ static void status_timer_cb(lv_timer_t *timer)
 
 static void catalog_timer_cb(lv_timer_t *timer)
 {
+  static int64_t catalog_wait_started_us = -1;
+
   if (!wifi_is_connected()) {
+    catalog_wait_started_us = -1;
     lv_label_set_text_static(loading_label, "Connecting to Wi-Fi...");
     lv_obj_center(loading_label);
     return;
   }
 
   if (!azuracast_catalog_ready()) {
-    lv_label_set_text_static(loading_label, "Loading stations...");
+    int64_t now_us = esp_timer_get_time();
+
+    if (catalog_wait_started_us == -1) {
+      catalog_wait_started_us = now_us;
+    }
+
+    if (now_us - catalog_wait_started_us >= 30LL * 1000000) {
+      lv_label_set_text_static(loading_label,
+          "AzuraCast unavailable. Retrying...");
+    } else {
+      lv_label_set_text_static(loading_label,
+          "Loading stations...");
+    }
+
     lv_obj_center(loading_label);
     return;
   }
