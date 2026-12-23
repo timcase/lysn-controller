@@ -255,6 +255,8 @@ static void azuracast_task(void *arg)
         .timeout_ms = 15000,
     };
 
+    esp_http_client_handle_t client = NULL;
+
     while (true) {
         wifi_wait_connected();
 
@@ -262,11 +264,17 @@ static void azuracast_task(void *arg)
         response.overflow = false;
         response.data[0] = '\0';
 
-        esp_http_client_handle_t client =
-            esp_http_client_init(&config);
+        if (client == NULL) {
+            client = esp_http_client_init(&config);
+        }
 
         if (client != NULL) {
+            int64_t started_at = esp_timer_get_time();
+
             esp_err_t err = esp_http_client_perform(client);
+
+            ESP_LOGI(TAG, "HTTP request took %lld ms",
+                     (long long)((esp_timer_get_time() - started_at) / 1000));
 
             if (response.overflow) {
                 ESP_LOGE(TAG, "Response exceeds buffer capacity");
@@ -284,7 +292,10 @@ static void azuracast_task(void *arg)
                 parse_now_playing(response.data);
             }
 
-            esp_http_client_cleanup(client);
+            if (err != ESP_OK || response.overflow) {
+                esp_http_client_cleanup(client);
+                client = NULL;
+            }
         } else {
             ESP_LOGE(TAG, "Unable to initialize HTTP client");
         }
@@ -292,7 +303,6 @@ static void azuracast_task(void *arg)
         vTaskDelay(pdMS_TO_TICKS(AZURACAST_POLL_MS));
     }
 }
-
 
 void azuracast_init(void)
 {
