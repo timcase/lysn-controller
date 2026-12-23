@@ -1,6 +1,9 @@
 #ifndef LYSN_WIFI_H
+#include <stdbool.h>
+
 #define LYSN_WIFI_H
 
+bool wifi_is_connected(void);
 void wifi_init(void);
 void wifi_wait_connected(void);
 

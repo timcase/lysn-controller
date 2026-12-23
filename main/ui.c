@@ -7,6 +7,7 @@
 #include <string.h>
 #include "artwork.h"
 #include "ui_theme.h"
+#include "wifi.h"
 
 static lv_obj_t *loading_label;
 
@@ -635,7 +636,15 @@ static void status_timer_cb(lv_timer_t *timer)
 
 static void catalog_timer_cb(lv_timer_t *timer)
 {
+  if (!wifi_is_connected()) {
+    lv_label_set_text_static(loading_label, "Connecting to Wi-Fi...");
+    lv_obj_center(loading_label);
+    return;
+  }
+
   if (!azuracast_catalog_ready()) {
+    lv_label_set_text_static(loading_label, "Loading stations...");
+    lv_obj_center(loading_label);
     return;
   }
 
@@ -663,7 +672,7 @@ void ui_init(void)
     lv_obj_set_style_text_font(loading_label, UI_FONT_BODY, 0);
     lv_obj_set_style_text_color(loading_label, UI_COLOR_SECONDARY, 0);
 
-    lv_label_set_text(loading_label, "Loading stations...");
+    lv_label_set_text_static(loading_label, "Connecting to Wi-Fi...");
     lv_obj_center(loading_label);
 
     lv_timer_create(catalog_timer_cb, 250, NULL);

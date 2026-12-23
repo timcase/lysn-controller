@@ -103,3 +103,8 @@ void wifi_wait_connected(void)
         portMAX_DELAY
     );
 }
+
+bool wifi_is_connected(void)
+{
+  return (xEventGroupGetBits(wifi_event_group) & WIFI_CONNECTED_BIT) != 0;
+}
