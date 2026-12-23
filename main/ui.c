@@ -482,6 +482,10 @@ static void update_selected_station(const char *url)
 
 static void status_timer_cb(lv_timer_t *timer)
 {
+  if (!wifi_is_connected()) {
+    lv_label_set_text_static(playback_label, "Wi-Fi disconnected");
+    return;
+  }
   lms_status_t status;
 
   if (!lms_get_status(&status)) {
