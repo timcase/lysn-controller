@@ -20,7 +20,8 @@ static lv_obj_t *artist_label;
 static lv_obj_t *title_label;
 static lv_obj_t *album_label;
 static lv_obj_t *progress_bar;
-static lv_obj_t *progress_label;
+static lv_obj_t *elapsed_label;
+static lv_obj_t *duration_label;
 static lv_obj_t *sidebar;
 static lv_obj_t *station_list;
 static lv_obj_t *main_panel;
@@ -272,8 +273,7 @@ static void create_status_panel(void)
   lv_obj_center(artwork_image);
   lv_obj_add_flag(artwork_image, LV_OBJ_FLAG_HIDDEN);
 
-    // Station name
-
+  // Station name
   station_label = lv_label_create(main_panel);
   lv_label_set_text(station_label, "No station selected");
   lv_obj_set_style_text_font(station_label, UI_FONT_BODY, 0);
@@ -283,7 +283,6 @@ static void create_status_panel(void)
   lv_obj_align(station_label, LV_ALIGN_TOP_LEFT, 276, 84);
 
   // Track title
-
   title_label = lv_label_create(main_panel);
   lv_label_set_text(title_label, "Unknown title");
   lv_obj_set_style_text_font(title_label, UI_FONT_TITLE, 0);
@@ -293,7 +292,6 @@ static void create_status_panel(void)
   lv_obj_align(title_label, LV_ALIGN_TOP_LEFT, 276, 116);
 
   // Artist
-
   artist_label = lv_label_create(main_panel);
   lv_label_set_text(artist_label, "Unknown artist");
   lv_obj_set_style_text_font(artist_label, UI_FONT_ARTIST, 0);
@@ -303,7 +301,6 @@ static void create_status_panel(void)
   lv_obj_align(artist_label, LV_ALIGN_TOP_LEFT, 276, 192);
 
   // Album
-
   album_label = lv_label_create(main_panel);
   lv_label_set_text(album_label, "Unknown album");
   lv_obj_set_style_text_font(album_label, UI_FONT_BODY, 0);
@@ -334,13 +331,22 @@ static void create_status_panel(void)
   lv_bar_set_range(progress_bar, 0, 100);
   lv_bar_set_value(progress_bar, 0, LV_ANIM_OFF);
 
-  // Track timing
-  progress_label = lv_label_create(main_panel);
 
-  lv_label_set_text(progress_label, "0:00 / 0:00");
-  lv_obj_set_style_text_font(progress_label, UI_FONT_CAPTION, 0);
-  lv_obj_set_style_text_color(progress_label, UI_COLOR_SECONDARY, 0);
-  lv_obj_align(progress_label, LV_ALIGN_TOP_LEFT, 28, 330);
+  // Elapsed time
+  elapsed_label = lv_label_create(main_panel);
+  lv_label_set_text(elapsed_label, "0:00");
+  lv_obj_set_style_text_font(elapsed_label, UI_FONT_CAPTION, 0);
+  lv_obj_set_style_text_color(elapsed_label, UI_COLOR_SECONDARY, 0);
+  lv_obj_align(elapsed_label, LV_ALIGN_TOP_LEFT, 28, 330);
+
+  // Total duration
+  duration_label = lv_label_create(main_panel);
+  lv_label_set_text(duration_label, "0:00");
+  lv_obj_set_style_text_font(duration_label, UI_FONT_CAPTION, 0);
+  lv_obj_set_style_text_color(duration_label, UI_COLOR_SECONDARY, 0);
+  lv_obj_set_width(duration_label, 100);
+  lv_obj_set_style_text_align(duration_label, LV_TEXT_ALIGN_RIGHT, 0);
+  lv_obj_align(duration_label, LV_ALIGN_TOP_RIGHT, -28, 330);
 
   // Separator
   lv_obj_t *separator = lv_obj_create(main_panel);
@@ -353,8 +359,7 @@ static void create_status_panel(void)
   lv_obj_set_style_bg_opa(separator, LV_OPA_COVER, 0);
   lv_obj_clear_flag(separator, LV_OBJ_FLAG_SCROLLABLE);
 
-    // Play button
-
+  // Play button
   lv_obj_t *play_button = lv_btn_create(main_panel);
   lv_obj_remove_style_all(play_button);
 
@@ -377,7 +382,6 @@ static void create_status_panel(void)
       play_clicked_cb, LV_EVENT_CLICKED, NULL);
 
   // Stop button
-
   lv_obj_t *stop_button = lv_btn_create(main_panel);
   lv_obj_remove_style_all(stop_button);
 
@@ -394,7 +398,6 @@ static void create_status_panel(void)
       stop_clicked_cb, LV_EVENT_CLICKED, NULL);
 
   // Mute button
-
   mute_button = lv_btn_create(main_panel);
   lv_obj_remove_style_all(mute_button);
 
@@ -563,7 +566,6 @@ static void status_timer_cb(lv_timer_t *timer)
         "%s", np.album[0] ? np.album : "Unknown");
 
     // Track progress
-
     int duration = np.duration > 0 ? np.duration : 0;
     int64_t delta_us = esp_timer_get_time() - np.fetched_at_us;
     int delta_seconds = (int)(delta_us / 1000000);
@@ -576,13 +578,14 @@ static void status_timer_cb(lv_timer_t *timer)
 
     lv_bar_set_value(progress_bar, progress, LV_ANIM_OFF);
 
-    lv_label_set_text_fmt(progress_label,
-        "%d:%02d / %d:%02d",
-        elapsed / 60, elapsed % 60,
-        duration / 60, duration % 60);
+
+    lv_label_set_text_fmt(elapsed_label,
+    "%d:%02d", elapsed / 60, elapsed % 60);
+
+    lv_label_set_text_fmt(duration_label,
+    "%d:%02d", duration / 60, duration % 60);
 
     // Request artwork
-
     if (strcmp(requested_artwork_url, np.art_url) != 0) {
       if (artwork_request(np.art_url)) {
         strlcpy(requested_artwork_url,
@@ -622,7 +625,8 @@ static void status_timer_cb(lv_timer_t *timer)
     lv_label_set_text(album_label, "Unknown album");
 
     lv_bar_set_value(progress_bar, 0, LV_ANIM_OFF);
-    lv_label_set_text(progress_label, "--:-- / --:--");
+    lv_label_set_text(elapsed_label, "--:--");
+    lv_label_set_text(duration_label, "--:--");
 
     lv_obj_add_flag(artwork_image, LV_OBJ_FLAG_HIDDEN);
   }
