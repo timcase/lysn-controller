@@ -11,12 +11,14 @@
 #include "esp_timer.h"
 
 #include "azuracast.h"
+#include "device.h"
 #include "display.h"
 #include "lms.h"
 #include "settings.h"
 #include "ui_components.h"
 #include "ui_config_editor.h"
 #include "ui_player_picker.h"
+#include "ui_text_entry.h"
 #include "ui_theme.h"
 #include "ui_wifi_picker.h"
 #include "wifi.h"
@@ -37,6 +39,7 @@ typedef enum {
   CATEGORY_AZURACAST,
   CATEGORY_PLAYER,
   CATEGORY_DISPLAY,
+  CATEGORY_DEVICE,
   CATEGORY_ABOUT,
   CATEGORY_COUNT,
 } category_t;
@@ -93,6 +96,7 @@ static const char *const category_names[CATEGORY_COUNT] = {
   [CATEGORY_AZURACAST] = "AzuraCast",
   [CATEGORY_PLAYER] = "Player",
   [CATEGORY_DISPLAY] = "Display",
+  [CATEGORY_DEVICE] = "Device",
   [CATEGORY_ABOUT] = "About",
 };
 
@@ -352,6 +356,70 @@ static void change_network_clicked_cb(lv_event_t *event)
   ui_wifi_picker_open(settings_screen);
 }
 
+static bool restart_confirmed(const char *text, const char *password,
+    char *message, size_t size, void *context)
+{
+  if (!device_restart()) {
+    snprintf(message, size, "Could not restart. Turn the power off "
+        "and on instead.");
+    return false;
+  }
+
+  snprintf(message, size, "Restarting...");
+  return true;
+}
+
+static bool reset_confirmed(const char *text, const char *password,
+    char *message, size_t size, void *context)
+{
+  esp_err_t err = device_factory_reset();
+
+  if (err != ESP_OK) {
+    snprintf(message, size, "Factory reset did not finish (%s), so the "
+        "controller was not restarted. Try again.", esp_err_to_name(err));
+    return false;
+  }
+
+  /* A retry is harmless, so leave the button usable if this fails */
+  if (!device_restart()) {
+    snprintf(message, size, "Settings reset. Turn the power off and on "
+        "to finish.");
+    return false;
+  }
+
+  snprintf(message, size, "Settings reset. Restarting...");
+  return true;
+}
+
+static void restart_clicked_cb(lv_event_t *event)
+{
+  const ui_text_entry_config_t config = {
+    .title = "RESTART CONTROLLER",
+    .hint = "Restart now? Saved settings are kept.",
+    .submit_label = "Restart",
+    .submit = restart_confirmed,
+  };
+
+  ui_text_entry_open(&config, settings_screen);
+}
+
+static void factory_reset_clicked_cb(lv_event_t *event)
+{
+  const ui_text_entry_config_t config = {
+    .title = "FACTORY RESET",
+    .hint = "This resets the Wi-Fi network and password, the "
+        "AzuraCast and LMS server addresses, the player choice and the "
+        "display sleep timeout to the defaults built into this "
+        "firmware, then restarts. It can't be undone. Old values are "
+        "not securely erased from flash.",
+    .submit_label = "Reset and restart",
+    .destructive = true,
+    .submit = reset_confirmed,
+  };
+
+  ui_text_entry_open(&config, settings_screen);
+}
+
 static void back_clicked_cb(lv_event_t *event)
 {
   lv_scr_load(return_to);
@@ -453,7 +521,7 @@ static void make_editable(lv_obj_t *value, ui_config_field_t field)
 }
 
 /* A wide button below a page's rows */
-static void create_action(lv_obj_t *page, const char *text,
+static lv_obj_t *create_action(lv_obj_t *page, const char *text,
     lv_event_cb_t clicked)
 {
   /* A transparent holder, to space the button from the rows */
@@ -466,6 +534,36 @@ static void create_action(lv_obj_t *page, const char *text,
   lv_obj_set_width(button, ACTION_WIDTH);
   lv_obj_align(button, LV_ALIGN_BOTTOM_LEFT, 0, 0);
   lv_obj_add_event_cb(button, clicked, LV_EVENT_CLICKED, NULL);
+
+  return button;
+}
+
+/* Secondary text explaining the control above it */
+static lv_obj_t *create_note(lv_obj_t *page, const char *text)
+{
+  lv_obj_t *note = ui_label_create(
+      page, UI_FONT_CAPTION, UI_COLOR_SECONDARY, text);
+
+  lv_obj_set_width(note, CONTENT_WIDTH);
+  lv_label_set_long_mode(note, LV_LABEL_LONG_WRAP);
+  lv_obj_set_style_pad_top(note, UI_SPACE_4, 0);
+
+  return note;
+}
+
+/* Needs no network, so that a bad configuration can be undone */
+static void create_device_controls(lv_obj_t *page)
+{
+  create_action(page, "Restart controller", restart_clicked_cb);
+  create_note(page, "Saved settings are kept.");
+
+  lv_obj_t *reset = create_action(
+      page, "Factory reset", factory_reset_clicked_cb);
+  ui_button_set_destructive(reset);
+  /* Well apart from Restart, to avoid a mistaken tap */
+  lv_obj_set_height(lv_obj_get_parent(reset),
+      UI_TOUCH_MIN + UI_SPACE_12);
+  create_note(page, "Returns every setting to its default.");
 }
 
 /* One button matrix, to save the internal RAM of a button each */
@@ -507,11 +605,7 @@ static void create_sleep_controls(lv_obj_t *page)
   lv_obj_add_event_cb(choices,
       sleep_changed_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
-  sleep_note = ui_label_create(
-      page, UI_FONT_CAPTION, UI_COLOR_SECONDARY, sleep_hint);
-  lv_obj_set_width(sleep_note, CONTENT_WIDTH);
-  lv_label_set_long_mode(sleep_note, LV_LABEL_LONG_WRAP);
-  lv_obj_set_style_pad_top(sleep_note, UI_SPACE_4, 0);
+  sleep_note = create_note(page, sleep_hint);
 }
 
 static void create_content(void)
@@ -542,6 +636,7 @@ static void create_content(void)
       select_player_clicked_cb);
 
   create_sleep_controls(pages[CATEGORY_DISPLAY]);
+  create_device_controls(pages[CATEGORY_DEVICE]);
 }
 
 /* Fill in the values that only change across a reboot */

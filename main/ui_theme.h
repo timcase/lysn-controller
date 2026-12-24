@@ -12,6 +12,9 @@
 #define UI_COLOR_MUTED      lv_color_hex(0x666666)
 #define UI_COLOR_SECONDARY  lv_color_hex(0xA3A3A3)
 #define UI_COLOR_PRIMARY    lv_color_hex(0xF5F5F5)
+/* Actions that destroy data */
+#define UI_COLOR_DANGER          lv_color_hex(0xB3261E)
+#define UI_COLOR_DANGER_PRESSED  lv_color_hex(0x8C1D18)
 
 /* Typography */
 LV_FONT_DECLARE(inter_bold_28);

@@ -5,6 +5,7 @@ idf_component_register(
         "main.c"
         "display.c"
         "settings.c"
+        "device.c"
         "wifi.c"
         "azuracast.c"
         "ui.c"

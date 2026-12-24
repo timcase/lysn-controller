@@ -70,6 +70,16 @@ lv_obj_t *ui_button_create(
   return button;
 }
 
+void ui_button_set_destructive(lv_obj_t *button)
+{
+  lv_obj_set_style_bg_color(button, UI_COLOR_DANGER, 0);
+  lv_obj_set_style_bg_color(button,
+      UI_COLOR_DANGER_PRESSED, LV_STATE_PRESSED);
+  lv_obj_set_style_border_width(button, 0, 0);
+  lv_obj_set_style_text_color(lv_obj_get_child(button, 0),
+      UI_COLOR_PRIMARY, 0);
+}
+
 lv_obj_t *ui_sidebar_create(lv_obj_t *screen)
 {
   lv_obj_t *sidebar = lv_obj_create(screen);

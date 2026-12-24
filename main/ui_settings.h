@@ -5,8 +5,8 @@
 
 /*
  * The settings screen. The Wi-Fi network, LMS player and sleep
- * timeout can be chosen and server URLs edited; About is read only.
- * LVGL thread only.
+ * timeout can be chosen and server URLs edited; Device restarts or
+ * resets the controller; About is read only. LVGL thread only.
  *
  * The screen and its refresh timer are created once and then kept, so
  * navigating only switches the active screen.

@@ -5,17 +5,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "esp_system.h"
-#include "freertos/FreeRTOS.h"
-#include "freertos/task.h"
-
+#include "device.h"
 #include "settings.h"
 #include "ui_text_entry.h"
-
-/* Long enough to read the confirmation */
-#define RESTART_DELAY_MS 1500
-#define RESTART_STACK_SIZE 4096
-#define RESTART_CORE 0
 
 typedef struct {
   const char *title;
@@ -94,16 +86,6 @@ static const char *rejection(const field_t *field, const char *url)
   return "Check the host name, IP address and port (1 to 65535).";
 }
 
-/*
- * Restarting from the LVGL task, on core 1, often hung until the RTC
- * watchdog reset the chip, so restart from a task on core 0.
- */
-static void restart_task(void *arg)
-{
-  vTaskDelay(pdMS_TO_TICKS(RESTART_DELAY_MS));
-  esp_restart();
-}
-
 static void save_error(esp_err_t err, char *message, size_t size)
 {
   if (err == ESP_ERR_INVALID_VERSION) {
@@ -117,8 +99,7 @@ static void save_error(esp_err_t err, char *message, size_t size)
 
 static void restart(char *message, size_t size)
 {
-  if (xTaskCreatePinnedToCore(restart_task, "restart",
-        RESTART_STACK_SIZE, NULL, 5, NULL, RESTART_CORE) != pdPASS) {
+  if (!device_restart()) {
     snprintf(message, size, "Saved. Turn the power off and on to "
         "apply it.");
   } else {

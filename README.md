@@ -10,8 +10,9 @@ plays them on a Lyrion Music Server (LMS) player.
 - Now playing: artist, title, album, artwork and track progress
 - Play, stop, mute and volume control of an LMS player
 - Shows when Wi-Fi or LMS is unavailable
-- Settings screens: network, AzuraCast, player, display and device
-  information. Open them with the gear button.
+- Settings screens: network, AzuraCast, player, display, device actions
+  and device information. Open them with the gear button.
+- Restart the controller or reset it to its defaults from the screen
 - Choose the Wi-Fi network and enter its password on the device
 - Edit the AzuraCast and LMS server URLs on the device
 - Choose which LMS player to control on the device
@@ -78,6 +79,27 @@ To turn the screen off when idle, open Settings, choose Display, and pick a
 sleep timeout. It applies at once. Touching a dark screen only wakes it. Wi-Fi
 and playback carry on while it sleeps. The board's backlight can't be dimmed,
 so there is no brightness setting.
+
+To restart the controller, open Settings, choose Device, and tap **Restart
+controller**, then **Restart**. Saved settings are kept.
+
+To reset it, open Settings, choose Device, tap **Factory reset**, then
+**Reset and restart**. Neither needs a network connection.
+
+A factory reset restores the defaults compiled into the firmware, not a blank
+device:
+
+- Wi-Fi network and password: those in `wifi_credentials.h` at build time
+- AzuraCast and LMS server URLs: the defaults in `main/settings.c`
+- Player: automatic
+- Display sleep timeout: never
+
+It deletes the saved settings and the Wi-Fi driver's own copy of the network,
+and leaves other NVS data alone. This is logical deletion, not secure erasure:
+old values, including the password, may remain readable in flash. Before
+giving the board away, erase its whole flash with `idf.py -p PORT
+erase-flash`, and remember that the firmware image itself contains the
+compiled credentials.
 
 The controller reads its settings from NVS at startup. A saved value
 overrides its default. The LMS address must start with `http://`.

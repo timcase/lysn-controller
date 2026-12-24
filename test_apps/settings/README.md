@@ -7,7 +7,7 @@ replace the firmware, so flash the controller again afterwards.
 Requires `main/wifi_credentials.h`. From this directory:
 
 ```sh
-esptool.py -p PORT erase_region 0x410000 0x6000
+esptool.py -p PORT --after no_reset erase_region 0x410000 0x6000
 idf.py -p PORT flash monitor
 ```
 

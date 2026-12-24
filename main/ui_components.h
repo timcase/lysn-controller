@@ -29,6 +29,9 @@ lv_obj_t *ui_heading_create(lv_obj_t *parent, const char *text);
 lv_obj_t *ui_button_create(
     lv_obj_t *parent, const char *text, bool primary);
 
+/* Mark a ui_button_create() button as destroying data */
+void ui_button_set_destructive(lv_obj_t *button);
+
 /* A full height, fixed width sidebar on the left */
 lv_obj_t *ui_sidebar_create(lv_obj_t *screen);
 

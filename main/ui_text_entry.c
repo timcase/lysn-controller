@@ -420,6 +420,9 @@ void ui_text_entry_open(const ui_text_entry_config_t *config,
 
   entry.submit = ui_button_create(
       entry.editor, config->submit_label, true);
+  if (config->destructive) {
+    ui_button_set_destructive(entry.submit);
+  }
   lv_obj_set_width(entry.submit, SUBMIT_WIDTH);
   lv_obj_align(entry.submit,
       LV_ALIGN_TOP_RIGHT, -MARGIN, BUTTON_TOP);

@@ -19,6 +19,7 @@ typedef struct {
   const char *hint;         /* shown until there is an error */
   const char *submit_label;
   uint32_t max_length;
+  bool destructive;         /* submitting destroys data */
   bool password;            /* add a password field, never prefilled */
   uint32_t password_max_length;
   bool full_keyboard;       /* all of printable ASCII, not URL keys */
