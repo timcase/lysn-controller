@@ -20,8 +20,14 @@ config = File.readlines(sdkconfig, chomp: true)
 unless config.include?('CONFIG_LYSN_NO_COMPILED_CREDENTIALS=y')
   abort 'Refusing: build may contain compiled Wi-Fi credentials'
 end
-if config.include?('CONFIG_LYSN_OTA_TEST_HOOK=y') && !ENV['ALLOW_TEST']
-  abort 'Refusing: test firmware'
+unless ENV['ALLOW_TEST']
+  if config.include?('CONFIG_LYSN_OTA_TEST_HOOK=y')
+    abort 'Refusing: test firmware'
+  end
+  # A board that installed it could only be updated again over USB
+  unless config.grep(%r{\ACONFIG_LYSN_UPDATE_MANIFEST_URL="https://.}).any?
+    abort 'Refusing: build has no update URL'
+  end
 end
 
 description = JSON.parse(File.read("#{build}/project_description.json"))

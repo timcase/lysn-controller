@@ -32,6 +32,7 @@ static int64_t failed_us;     /* the latest failed backlight write */
 static bool wanted_on = true;
 static bool backlight_on = true;
 static bool waking;           /* hiding a wake touch from the UI */
+static bool kept_awake;
 
 /* Bring the backlight in line with wanted_on */
 static void apply(int64_t now)
@@ -77,6 +78,11 @@ static void read_cb(lv_indev_drv_t *drv, lv_indev_data_t *data)
     active_us = now;
   } else if (waking && now - active_us >= RELEASE_US) {
     waking = false;
+  }
+
+  if (kept_awake) {
+    wanted_on = true;
+    active_us = now;
   }
 
   if (waking) {
@@ -140,6 +146,14 @@ void display_init(void)
   }
 
   lvgl_port_unlock();
+}
+
+void display_keep_awake(bool keep)
+{
+  kept_awake = keep;
+  wanted_on = true;
+  active_us = esp_timer_get_time();
+  apply(active_us);
 }
 
 uint32_t display_sleep_timeout(void)

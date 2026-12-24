@@ -97,6 +97,18 @@ static void save_error(esp_err_t err, char *message, size_t size)
   }
 }
 
+/* Checked before saving, since saving is followed by a restart */
+static bool held(char *message, size_t size)
+{
+  if (!device_held()) {
+    return false;
+  }
+
+  snprintf(message, size, "New firmware is still being checked. "
+      "Try again in a minute.");
+  return true;
+}
+
 static void restart(char *message, size_t size)
 {
   if (!device_restart()) {
@@ -128,6 +140,10 @@ static const char *wifi_rejection(settings_t *scratch,
 bool ui_config_save_wifi(const char *ssid, const char *password,
     char *message, size_t size)
 {
+  if (held(message, size)) {
+    return false;
+  }
+
   /* The saved settings, to restore, then room to check new ones */
   settings_t *settings = calloc(2, sizeof(*settings));
   bool saved = false;
@@ -163,6 +179,10 @@ bool ui_config_save_wifi(const char *ssid, const char *password,
 bool ui_config_save(ui_config_field_t id, const char *value,
     char *message, size_t size)
 {
+  if (held(message, size)) {
+    return false;
+  }
+
   const field_t *field = &fields[id];
   char previous[SETTINGS_URL_SIZE];
 

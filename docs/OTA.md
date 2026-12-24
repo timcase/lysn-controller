@@ -2,8 +2,28 @@
 
 The firmware can install a signed release over HTTPS into its spare
 application slot, and return to the previous one if the new one fails to
-start. Nothing triggers this yet: there is no update screen, no automatic
-check and no hosted release.
+start. Updates are started by hand on the screen. Nothing checks or installs
+on its own, and there is no hosted release yet; see
+[release hosting](RELEASE_HOSTING.md).
+
+## Updating from the screen
+
+Open Settings, choose Device and tap **Check for updates**. If a newer
+release is offered, tap **Install update**, then **Install**. The screen
+shows the download and verification, stays on, and can't be left until the
+controller restarts or the install fails. Music keeps playing on the player,
+but the controls are unavailable for that time, usually under a minute.
+
+A failure says what went wrong and offers **Retry**, which checks again and
+asks again before installing. After a rollback a notice appears once, and
+the Device page keeps a note until the next download overwrites that slot.
+
+Restart, factory reset and saving a setting that restarts are refused during
+an install and while new firmware is still being accepted.
+
+The server is compiled in as `CONFIG_LYSN_UPDATE_MANIFEST_URL`, checked
+against the public CA bundle. It is empty by default, which disables the
+check button.
 
 ## Flash layout
 
@@ -82,15 +102,18 @@ Published images must not contain Wi-Fi credentials. Set the version in
 build:
 
 ```sh
-cp sdkconfig /tmp/sdkconfig.release
-echo CONFIG_LYSN_NO_COMPILED_CREDENTIALS=y >>/tmp/sdkconfig.release
+sed '/CONFIG_LYSN_UPDATE_MANIFEST_URL/d' sdkconfig >/tmp/sdkconfig.release
+cat >>/tmp/sdkconfig.release <<'END'
+CONFIG_LYSN_NO_COMPILED_CREDENTIALS=y
+CONFIG_LYSN_UPDATE_MANIFEST_URL="https://HOST/PATH/manifest.json"
+END
 idf.py -B /tmp/lysn-release -D SDKCONFIG=/tmp/sdkconfig.release build
 tools/make_release.rb /tmp/lysn-release /tmp/sdkconfig.release \
     https://HOST/PATH release
 ```
 
-`make_release.rb` refuses builds with compiled credentials or the test
-hook, and writes the image and `manifest.json`.
+`make_release.rb` refuses builds with compiled credentials, the test hook or
+no update URL, and writes the image and `manifest.json`.
 
 ## Manifest
 
@@ -161,6 +184,9 @@ Limits:
 - A server can withhold updates or offer any release you signed that is
   newer than the running one.
 - There is no key rotation or revocation over the air.
+- A rolled back version is remembered only until the next download starts.
+  After that it can be offered and installed again, and would roll back
+  again.
 
 ## Testing
 

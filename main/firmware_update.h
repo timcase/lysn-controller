@@ -11,9 +11,17 @@
  * with at least 8 KB of stack, never from the LVGL or event task.
  */
 
+typedef enum {
+    FIRMWARE_DOWNLOADING,
+    FIRMWARE_VERIFYING,
+} firmware_phase_t;
+
 typedef struct {
     const char *manifest_url;  /* https only */
     const char *ca_pem;        /* NULL for the public CA bundle */
+    /* Optional. Called on the installing task; percent is downloaded */
+    void (*progress)(firmware_phase_t phase, int percent, void *context);
+    void *context;
 } firmware_source_t;
 
 typedef enum {
@@ -37,7 +45,8 @@ firmware_result_t firmware_update_check(const firmware_source_t *source,
 
 /*
  * Download and verify a release from firmware_update_check() and select it
- * for the next boot. On FIRMWARE_OK the caller restarts; on any error the
+ * for the next boot. On FIRMWARE_OK the device stays held (device.h) and
+ * the caller restarts with device_restart_for_update(); on any error the
  * running firmware stays selected. Settings that exist only as compiled
  * defaults are saved to NVS first, so that the new image keeps them.
  */

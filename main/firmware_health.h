@@ -6,6 +6,7 @@
 /*
  * Decides whether to keep a newly installed image. Only an image on its
  * first boot after an update is judged; otherwise these do nothing.
+ * The device is held (device.h) until the image is accepted.
  *
  * Acceptance needs no network. A crash, watchdog reset or power loss
  * before acceptance makes the bootloader return to the previous image.

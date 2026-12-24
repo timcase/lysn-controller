@@ -17,8 +17,8 @@ plays them on a Lyrion Music Server (LMS) player.
 - Edit the AzuraCast and LMS server URLs on the device
 - Choose which LMS player to control on the device
 - Turn the screen off after a while without a touch
-- Groundwork for signed [over-the-air updates](docs/OTA.md), with
-  rollback (no update screen yet)
+- Install signed [firmware updates](docs/OTA.md) from the screen, with
+  rollback (no release host yet)
 
 ## Requirements
 

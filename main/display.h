@@ -1,6 +1,7 @@
 #ifndef LYSN_DISPLAY_H
 #define LYSN_DISPLAY_H
 
+#include <stdbool.h>
 #include <stdint.h>
 #include "esp_err.h"
 
@@ -17,6 +18,12 @@
 
 /* Call once, after the LCD, LVGL and settings are initialized */
 void display_init(void);
+
+/*
+ * Turn the screen on and keep it on until called with false. The sleep
+ * timeout then counts from that moment.
+ */
+void display_keep_awake(bool keep);
 
 /* Seconds, or 0 if the screen never sleeps */
 uint32_t display_sleep_timeout(void);

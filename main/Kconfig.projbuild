@@ -124,6 +124,13 @@ menu "LYSN firmware updates"
             Ignore main/wifi_credentials.h. Required for any image that is
             published for over-the-air updates.
 
+    config LYSN_UPDATE_MANIFEST_URL
+        string "Update manifest URL (https)"
+        default ""
+        help
+            Where "Check for updates" looks, verified against the public
+            CA bundle. Empty disables checking.
+
     config LYSN_OTA_TEST_HOOK
         bool "TEST ONLY: start updates from the USB console"
         help

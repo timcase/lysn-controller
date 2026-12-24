@@ -24,7 +24,8 @@ settings = {
   'CONFIG_LYSN_OTA_TEST_HOOK' => 'y',
   'CONFIG_LYSN_OTA_TEST_CA' => "\"#{File.expand_path(ca)}\"",
   'CONFIG_SECURE_BOOT_SIGNING_KEY' => "\"#{File.expand_path(key)}\"",
-  'CONFIG_FREERTOS_USE_TRACE_FACILITY' => 'y'
+  'CONFIG_FREERTOS_USE_TRACE_FACILITY' => 'y',
+  'CONFIG_LV_USE_SNAPSHOT' => 'y'
 }
 settings["CONFIG_LYSN_OTA_TEST_FAULT_#{fault.upcase}"] = 'y' if fault
 if ENV['LOCAL_CREDENTIALS']

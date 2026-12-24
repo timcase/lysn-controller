@@ -1,4 +1,5 @@
 #include "firmware_health.h"
+#include "device.h"
 #include "lvgl_port.h"
 #include "settings.h"
 
@@ -74,6 +75,7 @@ static void health_task(void *arg)
     esp_err_t err = esp_ota_mark_app_valid_cancel_rollback();
 
     if (err == ESP_OK) {
+        device_release();
         ESP_LOGI(TAG, "New firmware accepted");
     } else {
         ESP_LOGE(TAG, "Unable to accept: %s", esp_err_to_name(err));
@@ -95,6 +97,7 @@ void firmware_health_begin(void)
     }
 
     ESP_LOGW(TAG, "First boot of new firmware");
+    device_hold();
 
     const esp_timer_create_args_t args = {
         .callback = deadline_cb,

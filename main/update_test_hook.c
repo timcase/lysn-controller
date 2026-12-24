@@ -4,6 +4,10 @@
  *   status               version, slot, settings and memory
  *   sleep <seconds>      save a display sleep timeout
  *   reboot
+ *   url <manifest url>   point the on-screen check elsewhere
+ *   tap <x> <y>          touch the screen there
+ *   shot [top]           dump the screen, or the overlay layer
+ *   ui check|install     what the update service would be asked twice
  * Settings values that could be secret are never printed.
  */
 #include "update_test_hook.h"
@@ -15,12 +19,17 @@
 #include "device.h"
 #include "firmware_update.h"
 #include "settings.h"
+#include "update_service.h"
 #include "wifi.h"
 
 #include "driver/usb_serial_jtag.h"
+#include "driver/usb_serial_jtag_vfs.h"
 #include "esp_app_desc.h"
 #include "esp_heap_caps.h"
 #include "esp_ota_ops.h"
+#include "lvgl.h"
+#include "lvgl_port.h"
+#include "mbedtls/base64.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -96,8 +105,109 @@ static void update(const char *url)
     status();
 
     if (result == FIRMWARE_OK) {
-        device_restart();
+        device_restart_for_update();
     }
+}
+
+static void (*touch_read)(lv_indev_drv_t *drv, lv_indev_data_t *data);
+/* Counted in reads, so that a busy LVGL task can't miss a tap */
+static volatile int tap_reads;
+static lv_point_t tap_at;
+
+static void tap_read(lv_indev_drv_t *drv, lv_indev_data_t *data)
+{
+    static bool touched;
+
+    touch_read(drv, data);
+
+    bool real = data->state == LV_INDEV_STATE_PRESSED;
+
+    if (real && !touched) {
+        printf("TEST real touch %d %d\n", data->point.x, data->point.y);
+    }
+    touched = real;
+
+    if (tap_reads > 0) {
+        tap_reads--;
+        data->point = tap_at;
+        data->state = LV_INDEV_STATE_PRESSED;
+    }
+}
+
+void update_test_hook_touch(void)
+{
+    if (!lvgl_port_lock(-1)) {
+        return;
+    }
+
+    lv_indev_t *touch = lv_indev_get_next(NULL);
+
+    if (touch != NULL) {
+        touch_read = touch->driver->read_cb;
+        touch->driver->read_cb = tap_read;
+    }
+
+    lvgl_port_unlock();
+}
+
+/* Run-length encoded RGB565 (count, pixel), as base64 lines */
+static void shot(bool top)
+{
+    size_t size = 800 * 480 * sizeof(lv_color_t);
+    lv_color_t *pixels = heap_caps_malloc(size, MALLOC_CAP_SPIRAM);
+    lv_img_dsc_t image;
+    lv_res_t taken = LV_RES_INV;
+
+    if (pixels != NULL && lvgl_port_lock(-1)) {
+        lv_obj_t *what = lv_scr_act();
+
+        if (top) {
+            what = lv_obj_get_child(lv_layer_top(), 0);
+        }
+        if (what != NULL) {
+            taken = lv_snapshot_take_to_buf(what, LV_IMG_CF_TRUE_COLOR,
+                                            &image, pixels, size);
+        }
+
+        lvgl_port_unlock();
+    }
+
+    if (taken != LV_RES_OK) {
+        printf("TEST shot=none\n");
+        free(pixels);
+        return;
+    }
+
+    size_t count = image.header.w * image.header.h;
+    static uint16_t runs[96];
+    static unsigned char text[264];
+    size_t used = 0;
+    size_t length;
+
+    for (size_t i = 0; i < count;) {
+        uint16_t run = 1;
+
+        while (i + run < count && run < UINT16_MAX &&
+               pixels[i + run].full == pixels[i].full) {
+            run++;
+        }
+
+        runs[used++] = run;
+        runs[used++] = pixels[i].full;
+        i += run;
+
+        if (used == 96 || i == count) {
+            mbedtls_base64_encode(text, sizeof(text), &length,
+                (const unsigned char *)runs, used * 2);
+            printf("SHOT %s\n", text);
+            used = 0;
+            /* Let the USB console drain */
+            vTaskDelay(1);
+        }
+    }
+
+    printf("TEST shot=%dx%d\n", image.header.w, image.header.h);
+    free(pixels);
 }
 
 static void run(char *line)
@@ -113,6 +223,29 @@ static void run(char *line)
             err = settings_save();
         }
         printf("TEST sleep=%s\n", esp_err_to_name(err));
+    } else if (strncmp(line, "url ", 4) == 0) {
+        update_service_set_url(line + 4);
+    } else if (strncmp(line, "tap ", 4) == 0) {
+        int x;
+        int y;
+
+        if (sscanf(line + 4, "%d %d", &x, &y) == 2) {
+            tap_at = (lv_point_t){ .x = x, .y = y };
+            tap_reads = 4;
+        }
+    } else if (strncmp(line, "shot", 4) == 0) {
+        shot(strstr(line, "top") != NULL);
+    } else if (strcmp(line, "ui check") == 0) {
+        bool first = update_service_check();
+        bool second = update_service_check();
+
+        printf("TEST concurrent=%d,%d install=%d\n", first, second,
+               update_service_install());
+    } else if (strcmp(line, "ui guard") == 0) {
+        printf("TEST held=%d restart=%d reset=%s\n", device_held(),
+               device_held() ? device_restart() : -1,
+               device_held()
+                   ? esp_err_to_name(device_factory_reset()) : "-");
     } else if (strcmp(line, "reboot") == 0) {
         device_restart();
     }
@@ -150,8 +283,13 @@ bool update_test_hook_start(void)
 
     heap_caps_register_failed_alloc_callback(on_failed);
 
-    return usb_serial_jtag_driver_install(&config) == ESP_OK &&
-        esp_timer_create(&args, &timer) == ESP_OK &&
+    if (usb_serial_jtag_driver_install(&config) != ESP_OK) {
+        return false;
+    }
+    /* Block, rather than drop output, when a screenshot fills the buffer */
+    usb_serial_jtag_vfs_use_driver();
+
+    return esp_timer_create(&args, &timer) == ESP_OK &&
         esp_timer_start_periodic(timer, 2000) == ESP_OK &&
         xTaskCreatePinnedToCore(console_task, "console", 8192, NULL, 3,
                                 NULL, 0) == pdPASS;

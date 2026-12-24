@@ -8,6 +8,7 @@
 #include "artwork.h"
 #include "ui_components.h"
 #include "ui_settings.h"
+#include "ui_update.h"
 #include "ui_theme.h"
 #include "wifi.h"
 
@@ -681,6 +682,7 @@ void ui_init(void)
 
     create_settings_button();
     ui_settings_create(now_playing_screen);
+    ui_update_watch_rollback();
 
     lv_timer_create(catalog_timer_cb, 250, NULL);
 

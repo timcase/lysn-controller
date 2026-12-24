@@ -1,4 +1,5 @@
 #include "firmware_update.h"
+#include "device.h"
 #include "settings.h"
 
 #include <stdatomic.h>
@@ -247,6 +248,14 @@ static firmware_result_t check_header(esp_https_ota_handle_t ota,
     return FIRMWARE_OK;
 }
 
+static void report(const firmware_source_t *source,
+                   firmware_phase_t phase, int percent)
+{
+    if (source->progress != NULL) {
+        source->progress(phase, percent, source->context);
+    }
+}
+
 static firmware_result_t download(const firmware_source_t *source,
                                   const update_manifest_t *release)
 {
@@ -270,6 +279,8 @@ static firmware_result_t download(const firmware_source_t *source,
     int64_t deadline = esp_timer_get_time() + DOWNLOAD_LIMIT_US;
     int reported = 0;
 
+    report(source, FIRMWARE_DOWNLOADING, 0);
+
     while (result == FIRMWARE_OK) {
         err = esp_https_ota_perform(ota);
 
@@ -280,6 +291,9 @@ static firmware_result_t download(const firmware_source_t *source,
             ESP_LOGI(TAG, "Downloaded %d%%", reported * 10);
         }
 
+        report(source, FIRMWARE_DOWNLOADING,
+               received * 100LL / release->size);
+
         if (err != ESP_ERR_HTTPS_OTA_IN_PROGRESS) {
             break;
         }
@@ -289,6 +303,8 @@ static firmware_result_t download(const firmware_source_t *source,
     }
 
     if (result == FIRMWARE_OK) {
+        report(source, FIRMWARE_VERIFYING, 100);
+
         if (err == ESP_ERR_OTA_VALIDATE_FAILED ||
             err == ESP_ERR_INVALID_VERSION) {
             result = FIRMWARE_INVALID_IMAGE;
@@ -328,6 +344,8 @@ firmware_result_t firmware_update_install(const firmware_source_t *source,
     esp_ota_img_states_t state;
     firmware_result_t result;
 
+    device_hold();
+
     /* Writing now would destroy the image to roll back to */
     if (esp_ota_get_state_partition(esp_ota_get_running_partition(),
                                     &state) == ESP_OK &&
@@ -346,6 +364,11 @@ firmware_result_t firmware_update_install(const firmware_source_t *source,
 
     ESP_LOGI(TAG, "Install %s: %s", release->version,
              firmware_result_name(result));
+
+    if (result != FIRMWARE_OK) {
+        device_release();
+    }
+
     atomic_flag_clear(&busy);
     return result;
 }

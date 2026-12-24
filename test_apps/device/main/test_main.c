@@ -184,6 +184,19 @@ void app_main(void)
         set_u8("unrelated", 42);
         store_driver_network();
 
+        /* While held, neither restart nor reset does anything */
+        device_hold();
+        device_hold();
+        device_release();
+        CHECK(device_held());
+        CHECK(!device_restart());
+        CHECK(device_factory_reset() == ESP_ERR_INVALID_STATE);
+        CHECK(current_is(&custom));
+        CHECK(blob_size() > 0);
+        CHECK(driver_network_is(STALE_SSID));
+        device_release();
+        CHECK(!device_held());
+
         fail_erase = true;
         CHECK(device_factory_reset() != ESP_OK);
         fail_erase = false;

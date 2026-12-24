@@ -19,6 +19,7 @@
 #include "ui_config_editor.h"
 #include "ui_player_picker.h"
 #include "ui_text_entry.h"
+#include "ui_update.h"
 #include "ui_theme.h"
 #include "ui_wifi_picker.h"
 #include "wifi.h"
@@ -60,6 +61,8 @@ typedef enum {
   ROW_PLAYER_STATUS,
   ROW_BRIGHTNESS,
   ROW_SLEEP,
+  ROW_INSTALLED,
+  ROW_UPDATE,
   ROW_FIRMWARE,
   ROW_IDF,
   ROW_UPTIME,
@@ -85,6 +88,8 @@ static const struct {
   [ROW_PLAYER_STATUS] = { CATEGORY_PLAYER, "Status" },
   [ROW_BRIGHTNESS] = { CATEGORY_DISPLAY, "Brightness" },
   [ROW_SLEEP] = { CATEGORY_DISPLAY, "Sleep timeout" },
+  [ROW_INSTALLED] = { CATEGORY_DEVICE, "Firmware version" },
+  [ROW_UPDATE] = { CATEGORY_DEVICE, "Update" },
   [ROW_FIRMWARE] = { CATEGORY_ABOUT, "Firmware" },
   [ROW_IDF] = { CATEGORY_ABOUT, "ESP-IDF" },
   [ROW_UPTIME] = { CATEGORY_ABOUT, "Uptime" },
@@ -259,6 +264,9 @@ static void refresh(void)
     case CATEGORY_PLAYER:
       refresh_player();
       break;
+    case CATEGORY_DEVICE:
+      ui_update_refresh();
+      break;
     case CATEGORY_ABOUT:
       refresh_about();
       break;
@@ -356,9 +364,17 @@ static void change_network_clicked_cb(lv_event_t *event)
   ui_wifi_picker_open(settings_screen);
 }
 
+static const char held_message[] =
+    "New firmware is still being checked. Try again in a minute.";
+
 static bool restart_confirmed(const char *text, const char *password,
     char *message, size_t size, void *context)
 {
+  if (device_held()) {
+    snprintf(message, size, "%s", held_message);
+    return false;
+  }
+
   if (!device_restart()) {
     snprintf(message, size, "Could not restart. Turn the power off "
         "and on instead.");
@@ -372,6 +388,11 @@ static bool restart_confirmed(const char *text, const char *password,
 static bool reset_confirmed(const char *text, const char *password,
     char *message, size_t size, void *context)
 {
+  if (device_held()) {
+    snprintf(message, size, "%s", held_message);
+    return false;
+  }
+
   esp_err_t err = device_factory_reset();
 
   if (err != ESP_OK) {
@@ -636,6 +657,8 @@ static void create_content(void)
       select_player_clicked_cb);
 
   create_sleep_controls(pages[CATEGORY_DISPLAY]);
+  ui_update_create_section(pages[CATEGORY_DEVICE], values[ROW_UPDATE],
+      settings_screen);
   create_device_controls(pages[CATEGORY_DEVICE]);
 }
 
@@ -656,6 +679,7 @@ static void show_configuration(void)
 
   set_value(ROW_BRIGHTNESS, "Not adjustable: on or off only");
   show_sleep_timeout(display_sleep_timeout());
+  set_value(ROW_INSTALLED, esp_app_get_description()->version);
   set_value(ROW_FIRMWARE, esp_app_get_description()->version);
   set_value(ROW_IDF, esp_get_idf_version());
 }

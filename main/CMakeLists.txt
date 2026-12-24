@@ -9,6 +9,8 @@ idf_component_register(
         "update_manifest.c"
         "firmware_update.c"
         "firmware_health.c"
+        "update_service.c"
+        "ui_update.c"
         "waveshare_rgb_lcd_port.c"
         "lvgl_port.c"
         "main.c"
