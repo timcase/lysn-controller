@@ -14,6 +14,7 @@ plays them on a Lyrion Music Server (LMS) player.
   information. Open them with the gear button.
 - Edit the AzuraCast and LMS server URLs on the device
 - Choose which LMS player to control on the device
+- Turn the screen off after a while without a touch
 
 ## Requirements
 
@@ -54,6 +55,11 @@ To choose a player, open Settings, choose Player, and tap **Select player**.
 The list shows each player LMS reports and whether it is connected, up to the
 first 32. **Refresh** fetches it again. Pick a player, or **Automatic**, then
 tap **Save and restart**.
+
+To turn the screen off when idle, open Settings, choose Display, and pick a
+sleep timeout. It applies at once. Touching a dark screen only wakes it. Wi-Fi
+and playback carry on while it sleeps. The board's backlight can't be dimmed,
+so there is no brightness setting.
 
 The controller reads its settings from NVS at startup. A saved value
 overrides its default. The LMS address must start with `http://`. Other

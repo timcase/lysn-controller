@@ -11,6 +11,7 @@
 #include "esp_timer.h"
 
 #include "azuracast.h"
+#include "display.h"
 #include "lms.h"
 #include "settings.h"
 #include "ui_components.h"
@@ -101,13 +102,51 @@ static lv_obj_t *read_only;
 static lv_obj_t *category_buttons[CATEGORY_COUNT];
 static lv_obj_t *pages[CATEGORY_COUNT];
 static lv_obj_t *values[ROW_COUNT];
+static lv_obj_t *sleep_choices;
+static lv_obj_t *sleep_note;
 static category_t selected = CATEGORY_NETWORK;
+
+static const char *const sleep_labels[] = {
+  "Never", "1 min", "5 min", "15 min", "30 min", "",
+};
+static const uint32_t sleep_seconds[] = { 0, 60, 300, 900, 1800 };
+#define SLEEP_CHOICES \
+  (sizeof(sleep_seconds) / sizeof(sleep_seconds[0]))
+static const char sleep_hint[] =
+  "The screen turns off after this long without a touch. The touch "
+  "that wakes it does nothing else.";
 
 /* Unchanged text is left alone so that it isn't redrawn */
 static void set_value(row_t row, const char *text)
 {
   if (strcmp(lv_label_get_text(values[row]), text) != 0) {
     lv_label_set_text(values[row], text);
+  }
+}
+
+/* Show a timeout in its row and check its button, if it has one */
+static void show_sleep_timeout(uint32_t seconds)
+{
+  char text[32];
+
+  strlcpy(text, "Never", sizeof(text));
+
+  if (seconds != 0 && seconds % 60 == 0) {
+    snprintf(text, sizeof(text), "%" PRIu32 " %s", seconds / 60,
+        seconds == 60 ? "minute" : "minutes");
+  } else if (seconds != 0) {
+    snprintf(text, sizeof(text), "%" PRIu32 " seconds", seconds);
+  }
+
+  set_value(ROW_SLEEP, text);
+  lv_btnmatrix_clear_btn_ctrl_all(sleep_choices,
+      LV_BTNMATRIX_CTRL_CHECKED);
+
+  for (size_t i = 0; i < SLEEP_CHOICES; i++) {
+    if (sleep_seconds[i] == seconds) {
+      lv_btnmatrix_set_btn_ctrl(sleep_choices, i,
+          LV_BTNMATRIX_CTRL_CHECKED);
+    }
   }
 }
 
@@ -260,11 +299,38 @@ static void select_category(category_t category)
   lv_label_set_text(heading, title);
   refresh();
 
-  if (category == CATEGORY_AZURACAST || category == CATEGORY_PLAYER) {
+  if (category == CATEGORY_AZURACAST || category == CATEGORY_PLAYER ||
+      category == CATEGORY_DISPLAY) {
     lv_obj_add_flag(read_only, LV_OBJ_FLAG_HIDDEN);
   } else {
     lv_obj_clear_flag(read_only, LV_OBJ_FLAG_HIDDEN);
   }
+}
+
+static void sleep_changed_cb(lv_event_t *event)
+{
+  uint16_t i = lv_btnmatrix_get_selected_btn(sleep_choices);
+
+  if (i >= SLEEP_CHOICES) {
+    return;
+  }
+
+  esp_err_t err = display_save_sleep_timeout(sleep_seconds[i]);
+
+  if (err == ESP_OK) {
+    lv_label_set_text(sleep_note, sleep_hint);
+  } else if (err == ESP_ERR_INVALID_VERSION) {
+    lv_label_set_text(sleep_note,
+        "Not saved: the stored settings are from newer firmware.");
+  } else {
+    lv_label_set_text_fmt(sleep_note, "Not saved: storage error (%s).",
+        esp_err_to_name(err));
+  }
+
+  lv_obj_set_style_text_color(sleep_note,
+      err == ESP_OK ? UI_COLOR_SECONDARY : UI_COLOR_PRIMARY, 0);
+  /* On failure this puts the previous choice back */
+  show_sleep_timeout(display_sleep_timeout());
 }
 
 static void category_clicked_cb(lv_event_t *event)
@@ -384,6 +450,52 @@ static void make_editable(lv_obj_t *value, ui_config_field_t field)
       LV_EVENT_CLICKED, (void *)(uintptr_t)field);
 }
 
+/* One button matrix, to save the internal RAM of a button each */
+static void create_sleep_controls(lv_obj_t *page)
+{
+  /* A transparent holder, to space the buttons from the row */
+  lv_obj_t *holder = lv_obj_create(page);
+  lv_obj_remove_style_all(holder);
+  lv_obj_set_size(holder, CONTENT_WIDTH, UI_TOUCH_MIN + UI_SPACE_4);
+  lv_obj_clear_flag(holder, LV_OBJ_FLAG_SCROLLABLE);
+
+  lv_obj_t *choices = lv_btnmatrix_create(holder);
+  sleep_choices = choices;
+  lv_obj_remove_style_all(choices);
+  lv_btnmatrix_set_map(choices, (const char **)sleep_labels);
+  lv_btnmatrix_set_btn_ctrl_all(choices, LV_BTNMATRIX_CTRL_CHECKABLE |
+      LV_BTNMATRIX_CTRL_CLICK_TRIG | LV_BTNMATRIX_CTRL_NO_REPEAT);
+  lv_btnmatrix_set_one_checked(choices, true);
+  lv_obj_set_size(choices, CONTENT_WIDTH, UI_TOUCH_MIN);
+  lv_obj_align(choices, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+  lv_obj_set_style_pad_column(choices, UI_SPACE_2, 0);
+
+  lv_obj_set_style_radius(choices, UI_RADIUS_SMALL, LV_PART_ITEMS);
+  lv_obj_set_style_bg_color(choices, UI_COLOR_SURFACE, LV_PART_ITEMS);
+  lv_obj_set_style_bg_opa(choices, LV_OPA_COVER, LV_PART_ITEMS);
+  lv_obj_set_style_border_color(choices,
+      UI_COLOR_BORDER, LV_PART_ITEMS);
+  lv_obj_set_style_border_width(choices,
+      UI_BORDER_WIDTH, LV_PART_ITEMS);
+  lv_obj_set_style_text_font(choices, UI_FONT_STATION, LV_PART_ITEMS);
+  lv_obj_set_style_text_color(choices,
+      UI_COLOR_PRIMARY, LV_PART_ITEMS);
+  lv_obj_set_style_bg_color(choices,
+      UI_COLOR_SELECTED, LV_PART_ITEMS | LV_STATE_PRESSED);
+  lv_obj_set_style_bg_color(choices,
+      UI_COLOR_PRIMARY, LV_PART_ITEMS | LV_STATE_CHECKED);
+  lv_obj_set_style_text_color(choices,
+      UI_COLOR_CANVAS, LV_PART_ITEMS | LV_STATE_CHECKED);
+  lv_obj_add_event_cb(choices,
+      sleep_changed_cb, LV_EVENT_VALUE_CHANGED, NULL);
+
+  sleep_note = ui_label_create(
+      page, UI_FONT_CAPTION, UI_COLOR_SECONDARY, sleep_hint);
+  lv_obj_set_width(sleep_note, CONTENT_WIDTH);
+  lv_label_set_long_mode(sleep_note, LV_LABEL_LONG_WRAP);
+  lv_obj_set_style_pad_top(sleep_note, UI_SPACE_4, 0);
+}
+
 static void create_content(void)
 {
   lv_obj_t *panel = ui_panel_create(settings_screen);
@@ -418,10 +530,7 @@ static void create_content(void)
   lv_obj_add_event_cb(select,
       select_player_clicked_cb, LV_EVENT_CLICKED, NULL);
 
-  lv_obj_t *note = ui_label_create(
-      pages[CATEGORY_DISPLAY], UI_FONT_CAPTION, UI_COLOR_SECONDARY,
-      "Brightness and sleep timeout are not yet applied.");
-  lv_obj_set_style_pad_top(note, UI_SPACE_4, 0);
+  create_sleep_controls(pages[CATEGORY_DISPLAY]);
 }
 
 /* Fill in the values that only change across a reboot */
@@ -431,28 +540,16 @@ static void show_configuration(void)
   static settings_t settings;
 
   if (settings_get(&settings) == ESP_OK) {
-    char text[32];
-
     set_value(ROW_SSID, settings.wifi_ssid);
     set_value(ROW_SERVER_URL, settings.azuracast_url);
     set_value(ROW_LMS_URL, settings.lms_url);
-
-    snprintf(text, sizeof(text), "%u%%", settings.brightness);
-    set_value(ROW_BRIGHTNESS, text);
-
-    if (settings.sleep_timeout_s == 0) {
-      strlcpy(text, "Never", sizeof(text));
-    } else {
-      snprintf(text, sizeof(text), "%" PRIu32 " seconds",
-          settings.sleep_timeout_s);
-    }
-
-    set_value(ROW_SLEEP, text);
   }
 
   /* The copy holds the Wi-Fi password, which is never displayed */
   memset(&settings, 0, sizeof(settings));
 
+  set_value(ROW_BRIGHTNESS, "Not adjustable: on or off only");
+  show_sleep_timeout(display_sleep_timeout());
   set_value(ROW_FIRMWARE, esp_app_get_description()->version);
   set_value(ROW_IDF, esp_get_idf_version());
 }

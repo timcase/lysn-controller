@@ -189,30 +189,37 @@ esp_err_t waveshare_esp32_s3_rgb_lcd_init()
     return ESP_OK; // Return success
 }
 
-/******************************* Turn on the screen backlight **************************************/
-esp_err_t wavesahre_rgb_lcd_bl_on()
+/*
+ * The CH422G I/O expander's outputs: IO2 is DISP, which enables both the
+ * panel and its backlight driver. The other bits stay as the touch reset
+ * above leaves them.
+ */
+#define CH422G_BACKLIGHT_ON 0x2E
+#define CH422G_BACKLIGHT_OFF 0x2A
+
+static esp_err_t write_expander(uint8_t outputs)
 {
     // Configure CH422G to output mode
     uint8_t write_buf = 0x01;
-    i2c_master_write_to_device(I2C_MASTER_NUM, 0x24, &write_buf, 1, I2C_MASTER_TIMEOUT_MS / portTICK_PERIOD_MS);
+    esp_err_t err = i2c_master_write_to_device(I2C_MASTER_NUM, 0x24, &write_buf, 1, I2C_MASTER_TIMEOUT_MS / portTICK_PERIOD_MS);
 
-    // Pull the backlight pin high to light the screen backlight
-    write_buf = 0x1E;
-    i2c_master_write_to_device(I2C_MASTER_NUM, 0x38, &write_buf, 1, I2C_MASTER_TIMEOUT_MS / portTICK_PERIOD_MS);
-    return ESP_OK;
+    if (err != ESP_OK) {
+        return err;
+    }
+
+    return i2c_master_write_to_device(I2C_MASTER_NUM, 0x38, &outputs, 1, I2C_MASTER_TIMEOUT_MS / portTICK_PERIOD_MS);
+}
+
+/******************************* Turn on the screen backlight **************************************/
+esp_err_t wavesahre_rgb_lcd_bl_on()
+{
+    return write_expander(CH422G_BACKLIGHT_ON);
 }
 
 /******************************* Turn off the screen backlight **************************************/
 esp_err_t wavesahre_rgb_lcd_bl_off()
 {
-    // Configure CH422G to output mode
-    uint8_t write_buf = 0x01;
-    i2c_master_write_to_device(I2C_MASTER_NUM, 0x24, &write_buf, 1, I2C_MASTER_TIMEOUT_MS / portTICK_PERIOD_MS);
-
-    // Turn off the screen backlight by pulling the backlight pin low
-    write_buf = 0x1A;
-    i2c_master_write_to_device(I2C_MASTER_NUM, 0x38, &write_buf, 1, I2C_MASTER_TIMEOUT_MS / portTICK_PERIOD_MS);
-    return ESP_OK;
+    return write_expander(CH422G_BACKLIGHT_OFF);
 }
 
 /******************************* Example code **************************************/

@@ -4,8 +4,8 @@
 #include "lvgl.h"
 
 /*
- * The settings screen. Server URLs can be edited and the LMS
- * player chosen; the rest is read only.
+ * The settings screen. Server URLs can be edited, and the LMS
+ * player and sleep timeout chosen; the rest is read only.
  * LVGL thread only.
  *
  * The screen and its refresh timer are created once and then kept, so

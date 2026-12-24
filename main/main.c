@@ -5,6 +5,7 @@
 #include "ui.h"
 #include "artwork.h"
 #include "settings.h"
+#include "display.h"
 #include "esp_err.h"
 
 void app_main(void)
@@ -17,5 +18,6 @@ void app_main(void)
     azuracast_init();
     lms_init();
     artwork_init();
+    display_init();
     ui_init();
 }

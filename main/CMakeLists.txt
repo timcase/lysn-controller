@@ -3,6 +3,7 @@ idf_component_register(
         "waveshare_rgb_lcd_port.c"
         "lvgl_port.c"
         "main.c"
+        "display.c"
         "settings.c"
         "wifi.c"
         "azuracast.c"
