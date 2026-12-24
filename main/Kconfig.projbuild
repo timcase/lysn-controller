@@ -115,3 +115,41 @@ menu "Example Configuration"
                 Height of LVGL buffer. The width of the buffer is the same as that of the LCD.
     endmenu
 endmenu
+
+menu "LYSN firmware updates"
+
+    config LYSN_NO_COMPILED_CREDENTIALS
+        bool "Build without Wi-Fi credentials"
+        help
+            Ignore main/wifi_credentials.h. Required for any image that is
+            published for over-the-air updates.
+
+    config LYSN_OTA_TEST_HOOK
+        bool "TEST ONLY: start updates from the USB console"
+        help
+            Adds serial commands that install firmware and report memory,
+            and trusts a test certificate authority. Never enable this in
+            firmware for normal use.
+
+    config LYSN_OTA_TEST_CA
+        string "Test CA certificate file, relative to the project"
+        depends on LYSN_OTA_TEST_HOOK
+        default "test_ca.pem"
+
+    choice LYSN_OTA_TEST_FAULT
+        prompt "TEST ONLY: startup fault to inject"
+        depends on LYSN_OTA_TEST_HOOK
+        default LYSN_OTA_TEST_FAULT_NONE
+
+        config LYSN_OTA_TEST_FAULT_NONE
+            bool "None"
+        config LYSN_OTA_TEST_FAULT_CRASH
+            bool "Crash during startup"
+        config LYSN_OTA_TEST_FAULT_HANG
+            bool "Hang during startup"
+        config LYSN_OTA_TEST_FAULT_UNHEALTHY
+            bool "Report a failed service"
+
+    endchoice
+
+endmenu

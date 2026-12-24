@@ -17,6 +17,8 @@ plays them on a Lyrion Music Server (LMS) player.
 - Edit the AzuraCast and LMS server URLs on the device
 - Choose which LMS player to control on the device
 - Turn the screen off after a while without a touch
+- Groundwork for signed [over-the-air updates](docs/OTA.md), with
+  rollback (no update screen yet)
 
 ## Requirements
 
@@ -105,6 +107,10 @@ The controller reads its settings from NVS at startup. A saved value
 overrides its default. The LMS address must start with `http://`.
 
 ## Build and flash
+
+Every build is signed, so first create a signing key, once; see
+[Over-the-air updates](docs/OTA.md). A board flashed before the two-slot
+partition layout needs the migration described there.
 
 With the ESP-IDF environment loaded:
 

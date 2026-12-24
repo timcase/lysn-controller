@@ -47,7 +47,8 @@ typedef struct {
     lms_player_t players[LMS_MAX_PLAYERS];
 } lms_catalog_t;
 
-void lms_init(void);
+/* False if the service could not be started */
+bool lms_init(void);
 
 /*
  * Ask the LMS task to fetch the player list again. Never blocks, and

@@ -4,7 +4,8 @@
 #include <stdbool.h>
 #include "lvgl.h"
 
-void artwork_init(void);
+/* False if the service could not be started */
+bool artwork_init(void);
 
 bool artwork_request(const char *url);
 bool artwork_prefetch(const char *url);

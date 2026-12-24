@@ -1,5 +1,14 @@
+set(test_srcs "")
+if(CONFIG_LYSN_OTA_TEST_HOOK)
+    set(test_srcs "update_test_hook.c")
+endif()
+
 idf_component_register(
     SRCS
+        ${test_srcs}
+        "update_manifest.c"
+        "firmware_update.c"
+        "firmware_health.c"
         "waveshare_rgb_lcd_port.c"
         "lvgl_port.c"
         "main.c"
@@ -35,6 +44,10 @@ idf_component_register(
         esp_http_client
         mbedtls
         json
+        app_update
+        esp_https_ota
+        esp_timer
+        esp_driver_usb_serial_jtag
         lvgl__lvgl
         espressif__esp_lcd_touch_gt911
 )
@@ -46,3 +59,10 @@ target_compile_options(${lvgl_lib} PRIVATE -Wno-format)
 target_compile_definitions(
     ${COMPONENT_LIB} PRIVATE LV_LVGL_H_INCLUDE_SIMPLE
 )
+
+if(CONFIG_LYSN_OTA_TEST_HOOK)
+    get_filename_component(test_ca "${CONFIG_LYSN_OTA_TEST_CA}" ABSOLUTE
+        BASE_DIR "${PROJECT_DIR}")
+    target_add_binary_data(${COMPONENT_LIB} "${test_ca}" TEXT
+        RENAME_TO test_ca_pem)
+endif()

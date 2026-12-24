@@ -266,7 +266,7 @@ static bool download_jpeg(const char *url, artwork_response_t *response)
   return true;
 }
 
-void artwork_init(void)
+bool artwork_init(void)
 {
   artwork_mutex = xSemaphoreCreateMutex();
 
@@ -295,7 +295,7 @@ void artwork_init(void)
   }
 
   ESP_LOGI(TAG, "Artwork worker initialized");
-  return;
+  return true;
 
 fail:
   ESP_LOGE(TAG, "Artwork initialization failed");
@@ -317,6 +317,8 @@ fail:
 
   free(display_pixels);
   display_pixels = NULL;
+
+  return false;
 }
 
 static artwork_cache_entry_t *cache_find(const char *url)

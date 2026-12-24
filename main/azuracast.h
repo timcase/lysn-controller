@@ -21,7 +21,8 @@ typedef enum {
     AZURACAST_SERVER_UNAVAILABLE,
 } azuracast_server_t;
 
-void azuracast_init(void);
+/* False if the service could not be started */
+bool azuracast_init(void);
 
 /* The result of the latest request. Never blocks. */
 azuracast_server_t azuracast_server_status(void);

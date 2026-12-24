@@ -3,3 +3,7 @@
 /sdkconfig.old
 
 /main/wifi_credentials.h
+
+# Signing keys and release output
+*.pem
+/release/

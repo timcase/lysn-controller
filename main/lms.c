@@ -659,18 +659,18 @@ static bool load_settings(void)
   return loaded;
 }
 
-void lms_init(void)
+bool lms_init(void)
 {
   if (!load_settings()) {
     ESP_LOGE(TAG, "Unable to read the LMS settings");
-    return;
+    return false;
   }
 
   status_mutex = xSemaphoreCreateMutex();
 
   if (status_mutex == NULL) {
     ESP_LOGE(TAG, "Unable to create status mutex");
-    return;
+    return false;
   }
 
   catalog_mutex = xSemaphoreCreateMutex();
@@ -679,7 +679,7 @@ void lms_init(void)
 
   if (catalog_mutex == NULL || catalog == NULL || fetched == NULL) {
     ESP_LOGE(TAG, "Unable to create the player catalog");
-    return;
+    return false;
   }
 
   command_queue = xQueueCreate(
@@ -692,7 +692,7 @@ void lms_init(void)
 
     vSemaphoreDelete(status_mutex);
     status_mutex = NULL;
-    return;
+    return false;
   }
 
   if (xTaskCreate(
@@ -710,7 +710,10 @@ void lms_init(void)
 
     vSemaphoreDelete(status_mutex);
     status_mutex = NULL;
+    return false;
   }
+
+  return true;
 }
 
 void lms_catalog_refresh(void)

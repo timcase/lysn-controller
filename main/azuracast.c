@@ -355,18 +355,18 @@ static bool load_url(void)
     return loaded;
 }
 
-void azuracast_init(void)
+bool azuracast_init(void)
 {
     if (!load_url()) {
         ESP_LOGE(TAG, "Unable to read the server URL");
-        return;
+        return false;
     }
 
     now_playing_mutex = xSemaphoreCreateMutex();
 
     if (now_playing_mutex == NULL) {
         ESP_LOGE(TAG, "Unable to create now-playing mutex");
-        return;
+        return false;
     }
 
     if (xTaskCreate(
@@ -381,7 +381,10 @@ void azuracast_init(void)
 
         vSemaphoreDelete(now_playing_mutex);
         now_playing_mutex = NULL;
+        return false;
     }
+
+    return true;
 }
 
 azuracast_server_t azuracast_server_status(void)

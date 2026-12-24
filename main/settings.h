@@ -13,6 +13,10 @@
  * but none may be called from an ISR.
  */
 
+/*
+ * Firmware being tried after an OTA update must not write a newer schema
+ * before it is accepted: rolling back would then lose the settings.
+ */
 #define SETTINGS_SCHEMA_VERSION 1
 
 /* Buffer sizes, including the terminating NUL */

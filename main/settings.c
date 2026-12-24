@@ -1,5 +1,13 @@
 #include "settings.h"
+#include "sdkconfig.h"
+
+/* Release images must not carry anyone's network credentials */
+#if CONFIG_LYSN_NO_COMPILED_CREDENTIALS
+#define WIFI_SSID ""
+#define WIFI_PASSWORD ""
+#else
 #include "wifi_credentials.h"
+#endif
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -408,6 +416,10 @@ esp_err_t settings_init(void)
 
     settings_get_defaults(&scratch.values);
     uint32_t invalid = settings_validate(&scratch.values);
+
+#if CONFIG_LYSN_NO_COMPILED_CREDENTIALS
+    invalid &= ~SETTINGS_FIELD_WIFI_SSID; /* set up on the screen */
+#endif
 
     if (invalid != 0) {
         ESP_LOGE(TAG, "Built-in defaults are invalid (mask 0x%02x)",
