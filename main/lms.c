@@ -12,6 +12,7 @@
 #include "freertos/queue.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "esp_heap_caps.h"
 #include "esp_http_client.h"
 #include "esp_log.h"
 #include "esp_timer.h"
@@ -19,6 +20,8 @@
 
 #define JSONRPC_PATH "/jsonrpc.js"
 #define RESPONSE_CAPACITY 8192
+/* Players per request, so that each reply fits the response buffer */
+#define PLAYERS_PAGE 8
 
 static const char *TAG = "lysn_lms";
 
@@ -37,6 +40,7 @@ typedef enum {
     LMS_COMMAND_STOP,
     LMS_COMMAND_SET_VOLUME,
     LMS_COMMAND_SET_MUTING,
+    LMS_COMMAND_WAKE,  /* only ends the task's wait */
 } lms_command_type_t;
 
 typedef struct {
@@ -59,6 +63,17 @@ static uint32_t status_connection_generation = 0;
 
 #define LMS_STATUS_MAX_AGE_US (6LL * 1000000)
 
+/*
+ * The catalog and the task's scratch copy of it are in PSRAM. The mutex
+ * guards the catalog and the two fields after it.
+ */
+static SemaphoreHandle_t catalog_mutex;
+static lms_catalog_t *catalog;
+static lms_catalog_t *fetched;
+static uint32_t catalog_answered = 0;
+static uint32_t catalog_connection_generation = 0;
+/* How many refreshes have been asked for */
+static atomic_uint catalog_requests = 0;
 
 typedef struct {
   char data[RESPONSE_CAPACITY];
@@ -143,47 +158,143 @@ static cJSON *lms_request(const char *body)
   return root;
 }
 
-static void discover_player(void)
+/* Copy a name, without leaving part of a UTF-8 character at the end */
+static void copy_name(char *out, size_t size, const char *name)
 {
-  const char *body =
-    "{\"id\":1,\"method\":\"slim.request\","
-    "\"params\":[\"\",[\"players\",0,100]]}";
-
-  cJSON *root = lms_request(body);
-
-  if (root == NULL) {
+  if (strlcpy(out, name, size) < size) {
     return;
   }
 
-  cJSON *result =
-    cJSON_GetObjectItemCaseSensitive(root, "result");
+  size_t end = size - 1;
 
-  cJSON *players =
-    cJSON_GetObjectItemCaseSensitive(result, "players_loop");
-
-  cJSON *player = cJSON_GetArrayItem(players, 0);
-
-  cJSON *id =
-    cJSON_GetObjectItemCaseSensitive(player, "playerid");
-
-  cJSON *name =
-    cJSON_GetObjectItemCaseSensitive(player, "name");
-
-  if (cJSON_IsString(id) &&
-      strlen(id->valuestring) < sizeof(player_id)) {
-
-    strlcpy(player_id, id->valuestring, sizeof(player_id));
-
-    ESP_LOGI(TAG, "Discovered player: %s (%s)",
-        cJSON_IsString(name) ? name->valuestring : "Unknown",
-        player_id);
-
-    atomic_store(&player_ready, true);
-  } else {
-    ESP_LOGW(TAG, "No player discovered");
+  while (end > 0 && ((unsigned char)name[end] & 0xc0) == 0x80) {
+    end--;
   }
 
-  cJSON_Delete(root);
+  out[end] = '\0';
+}
+
+/* Players whose ID couldn't be saved or sent are left out */
+static void add_player(lms_catalog_t *list, const cJSON *player)
+{
+  const cJSON *id =
+    cJSON_GetObjectItemCaseSensitive(player, "playerid");
+  const cJSON *name =
+    cJSON_GetObjectItemCaseSensitive(player, "name");
+  const cJSON *connected =
+    cJSON_GetObjectItemCaseSensitive(player, "connected");
+
+  if (list->count >= LMS_MAX_PLAYERS ||
+      !cJSON_IsString(id) || id->valuestring[0] == '\0' ||
+      !settings_valid_lms_player_id(id->valuestring)) {
+    return;
+  }
+
+  lms_player_t *entry = &list->players[list->count++];
+
+  strlcpy(entry->id, id->valuestring, sizeof(entry->id));
+
+  if (cJSON_IsString(name)) {
+    copy_name(entry->name, sizeof(entry->name), name->valuestring);
+  }
+
+  entry->connected = cJSON_IsNumber(connected) &&
+    connected->valueint == 1;
+}
+
+/* Fill list from LMS, one page at a time */
+static bool fetch_players(lms_catalog_t *list)
+{
+  int total = 0;
+  int start = 0;
+
+  memset(list, 0, sizeof(*list));
+
+  do {
+    char body[128];
+
+    snprintf(body, sizeof(body),
+        "{\"id\":1,\"method\":\"slim.request\","
+        "\"params\":[\"\",[\"players\",%d,%d]]}",
+        start, PLAYERS_PAGE);
+
+    cJSON *root = lms_request(body);
+
+    cJSON *result =
+      cJSON_GetObjectItemCaseSensitive(root, "result");
+
+    cJSON *count =
+      cJSON_GetObjectItemCaseSensitive(result, "count");
+
+    if (!cJSON_IsNumber(count)) {
+      cJSON_Delete(root);
+      return false;
+    }
+
+    total = count->valueint;
+
+    cJSON *players =
+      cJSON_GetObjectItemCaseSensitive(result, "players_loop");
+
+    cJSON *player;
+
+    cJSON_ArrayForEach(player, players) {
+      add_player(list, player);
+    }
+
+    cJSON_Delete(root);
+    start += PLAYERS_PAGE;
+  } while (start < total && start < LMS_MAX_PLAYERS);
+
+  list->truncated = total > LMS_MAX_PLAYERS;
+
+  return true;
+}
+
+/*
+ * Fetch and publish the catalog. Until a player is chosen, automatic
+ * discovery takes the first one; after that the choice never changes.
+ */
+static void update_catalog(void)
+{
+  uint32_t request = atomic_load(&catalog_requests);
+  uint32_t generation = wifi_connection_generation();
+  bool ok = fetch_players(fetched);
+
+  if (!ok) {
+    memset(fetched, 0, sizeof(*fetched));
+  }
+
+  fetched->state = ok ? LMS_CATALOG_READY : LMS_CATALOG_UNAVAILABLE;
+
+  xSemaphoreTake(catalog_mutex, portMAX_DELAY);
+
+  bool changed = fetched->truncated != catalog->truncated ||
+    fetched->count != catalog->count ||
+    memcmp(fetched->players, catalog->players,
+        sizeof(fetched->players)) != 0;
+
+  fetched->revision = catalog->revision + (changed ? 1 : 0);
+  *catalog = *fetched;
+  catalog_answered = request;
+  catalog_connection_generation = generation;
+
+  xSemaphoreGive(catalog_mutex);
+
+  if (lms_player_ready()) {
+    return;
+  }
+
+  if (fetched->count > 0) {
+    strlcpy(player_id, fetched->players[0].id, sizeof(player_id));
+
+    ESP_LOGI(TAG, "Discovered player: %s (%s)",
+        fetched->players[0].name, player_id);
+
+    atomic_store(&player_ready, true);
+  } else if (ok) {
+    ESP_LOGW(TAG, "No player discovered");
+  }
 }
 
 static void execute_play_url(const char *url)
@@ -460,33 +571,37 @@ static void poll_status(void)
 
 static void lms_task(void *arg)
 {
+  uint32_t requests_seen = 0;
+  lms_command_t command;
+
   wifi_wait_connected();
 
   if (!lms_player_ready()) {
     ESP_LOGI(TAG, "Discovering LMS players");
-    discover_player();
   }
-
-  lms_command_t command;
 
   while (true) {
     wifi_wait_connected();
 
-    if (!lms_player_ready()) {
-      discover_player();
+    uint32_t requests = atomic_load(&catalog_requests);
 
-      if (!lms_player_ready()) {
-        vTaskDelay(pdMS_TO_TICKS(LMS_STATUS_POLL_MS));
-        continue;
-      }
+    if (requests != requests_seen || !lms_player_ready()) {
+      requests_seen = requests;
+      update_catalog();
     }
 
-    poll_status();
+    if (lms_player_ready()) {
+      poll_status();
+    }
 
     if (xQueueReceive(
           command_queue,
           &command,
           pdMS_TO_TICKS(LMS_STATUS_POLL_MS)) == pdTRUE) {
+
+      if (command.type == LMS_COMMAND_WAKE) {
+        continue;
+      }
 
       if (!wifi_is_connected() ||
         command.connection_generation != wifi_connection_generation()) {
@@ -511,6 +626,8 @@ static void lms_task(void *arg)
           break;
         case LMS_COMMAND_SET_MUTING:
           execute_set_muting(command.muted);
+          break;
+        case LMS_COMMAND_WAKE:
           break;
       }
     }
@@ -556,6 +673,15 @@ void lms_init(void)
     return;
   }
 
+  catalog_mutex = xSemaphoreCreateMutex();
+  catalog = heap_caps_calloc(1, sizeof(*catalog), MALLOC_CAP_SPIRAM);
+  fetched = heap_caps_calloc(1, sizeof(*fetched), MALLOC_CAP_SPIRAM);
+
+  if (catalog_mutex == NULL || catalog == NULL || fetched == NULL) {
+    ESP_LOGE(TAG, "Unable to create the player catalog");
+    return;
+  }
+
   command_queue = xQueueCreate(
       LMS_COMMAND_QUEUE_SIZE,
       sizeof(lms_command_t)
@@ -585,6 +711,45 @@ void lms_init(void)
     vSemaphoreDelete(status_mutex);
     status_mutex = NULL;
   }
+}
+
+void lms_catalog_refresh(void)
+{
+  atomic_fetch_add(&catalog_requests, 1);
+
+  if (command_queue != NULL) {
+    /* If the queue is full, the task is about to wake anyway */
+    lms_command_t command = { .type = LMS_COMMAND_WAKE };
+
+    xQueueSend(command_queue, &command, 0);
+  }
+}
+
+bool lms_catalog_get(lms_catalog_t *out)
+{
+  /* command_queue is only set once the task is able to run */
+  if (out == NULL || command_queue == NULL ||
+      xSemaphoreTake(catalog_mutex, 0) != pdTRUE) {
+    return false;
+  }
+
+  *out = *catalog;
+
+  bool pending = catalog_answered != atomic_load(&catalog_requests);
+  bool outdated =
+    catalog_connection_generation != wifi_connection_generation();
+
+  xSemaphoreGive(catalog_mutex);
+
+  if (!wifi_is_connected() || (!pending && outdated)) {
+    out->state = LMS_CATALOG_UNAVAILABLE;
+    out->count = 0;
+    out->truncated = false;
+  } else if (pending) {
+    out->state = LMS_CATALOG_LOADING;
+  }
+
+  return true;
 }
 
 bool lms_player_ready(void)

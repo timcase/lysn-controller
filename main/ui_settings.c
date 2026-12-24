@@ -15,6 +15,7 @@
 #include "settings.h"
 #include "ui_components.h"
 #include "ui_config_editor.h"
+#include "ui_player_picker.h"
 #include "ui_theme.h"
 #include "wifi.h"
 
@@ -27,6 +28,7 @@
 #define KEY_WIDTH 160
 #define VALUE_WIDTH (CONTENT_WIDTH - KEY_WIDTH)
 #define EDIT_WIDTH 88
+#define SELECT_WIDTH 200
 
 typedef enum {
   CATEGORY_NETWORK,
@@ -277,6 +279,11 @@ static void edit_clicked_cb(lv_event_t *event)
       settings_screen);
 }
 
+static void select_player_clicked_cb(lv_event_t *event)
+{
+  ui_player_picker_open(settings_screen);
+}
+
 static void back_clicked_cb(lv_event_t *event)
 {
   lv_scr_load(return_to);
@@ -398,6 +405,18 @@ static void create_content(void)
 
   make_editable(values[ROW_SERVER_URL], UI_CONFIG_AZURACAST_URL);
   make_editable(values[ROW_LMS_URL], UI_CONFIG_LMS_URL);
+
+  /* A transparent holder, to space the button from the rows */
+  lv_obj_t *action = lv_obj_create(pages[CATEGORY_PLAYER]);
+  lv_obj_remove_style_all(action);
+  lv_obj_set_size(action, CONTENT_WIDTH, UI_TOUCH_MIN + UI_SPACE_4);
+  lv_obj_clear_flag(action, LV_OBJ_FLAG_SCROLLABLE);
+
+  lv_obj_t *select = ui_button_create(action, "Select player", false);
+  lv_obj_set_width(select, SELECT_WIDTH);
+  lv_obj_align(select, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+  lv_obj_add_event_cb(select,
+      select_player_clicked_cb, LV_EVENT_CLICKED, NULL);
 
   lv_obj_t *note = ui_label_create(
       pages[CATEGORY_DISPLAY], UI_FONT_CAPTION, UI_COLOR_SECONDARY,

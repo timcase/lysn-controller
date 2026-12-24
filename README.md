@@ -13,6 +13,7 @@ plays them on a Lyrion Music Server (LMS) player.
 - Settings screens: network, AzuraCast, player, display and device
   information. Open them with the gear button.
 - Edit the AzuraCast and LMS server URLs on the device
+- Choose which LMS player to control on the device
 
 ## Requirements
 
@@ -22,7 +23,8 @@ plays them on a Lyrion Music Server (LMS) player.
 - A Lyrion Music Server with at least one player
 
 The controller uses the configured player ID. If none is configured, which is
-the default, it uses the first player that LMS reports.
+the default, it uses the first player that LMS reports. A configured player
+that is off or missing is never swapped for another.
 
 ## Configuration
 
@@ -47,6 +49,11 @@ To change a server on the device, open Settings, choose AzuraCast or Player,
 and tap **Edit**. **Save and restart** stores the address and reboots;
 **Cancel** changes nothing. The address is checked for form only, so you can
 save a server that is offline, and fix it later from the same screen.
+
+To choose a player, open Settings, choose Player, and tap **Select player**.
+The list shows each player LMS reports and whether it is connected, up to the
+first 32. **Refresh** fetches it again. Pick a player, or **Automatic**, then
+tap **Save and restart**.
 
 The controller reads its settings from NVS at startup. A saved value
 overrides its default. The LMS address must start with `http://`. Other

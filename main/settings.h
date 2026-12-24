@@ -1,6 +1,7 @@
 #ifndef LYSN_SETTINGS_H
 #define LYSN_SETTINGS_H
 
+#include <stdbool.h>
 #include <stdint.h>
 #include "esp_err.h"
 
@@ -67,6 +68,9 @@ settings_store_t settings_store_status(void);
 esp_err_t settings_get(settings_t *out);
 
 void settings_get_defaults(settings_t *out);
+
+/* True if the ID can be saved; "" means automatic discovery */
+bool settings_valid_lms_player_id(const char *player_id);
 
 /* Return a mask of invalid SETTINGS_FIELD_* bits; 0 means valid */
 uint32_t settings_validate(const settings_t *settings);

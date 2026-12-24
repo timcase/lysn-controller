@@ -183,6 +183,11 @@ static bool valid_player_id(const char *player_id)
            strpbrk(player_id, "\"\\") == NULL;
 }
 
+bool settings_valid_lms_player_id(const char *player_id)
+{
+    return player_id != NULL && valid_player_id(player_id);
+}
+
 static bool valid_brightness(uint8_t percent)
 {
     return percent >= SETTINGS_BRIGHTNESS_MIN &&

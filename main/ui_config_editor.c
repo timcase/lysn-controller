@@ -1,5 +1,6 @@
 #include "ui_config_editor.h"
 
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -38,6 +39,10 @@ static const field_t fields[UI_CONFIG_COUNT] = {
     .hint = "For example http://lms.local:9000 (http only)",
     .offset = offsetof(settings_t, lms_url),
     .set = settings_set_lms_url,
+  },
+  [UI_CONFIG_LMS_PLAYER] = {
+    .offset = offsetof(settings_t, lms_player_id),
+    .set = settings_set_lms_player_id,
   },
 };
 
@@ -99,10 +104,10 @@ static void restart_task(void *arg)
   esp_restart();
 }
 
-static bool save(const char *text, char *message, size_t size,
-    void *context)
+bool ui_config_save(ui_config_field_t id, const char *value,
+    char *message, size_t size)
 {
-  const field_t *field = context;
+  const field_t *field = &fields[id];
   char previous[SETTINGS_URL_SIZE];
 
   if (!read_field(field, previous)) {
@@ -110,8 +115,10 @@ static bool save(const char *text, char *message, size_t size,
     return false;
   }
 
-  if (field->set(text) != ESP_OK) {
-    snprintf(message, size, "%s", rejection(field, text));
+  if (field->set(value) != ESP_OK) {
+    snprintf(message, size, "%s", id == UI_CONFIG_LMS_PLAYER
+        ? "Not saved: that player ID isn't supported."
+        : rejection(field, value));
     return false;
   }
 
@@ -144,6 +151,13 @@ static bool save(const char *text, char *message, size_t size,
   return true;
 }
 
+static bool submit(const char *text, char *message, size_t size,
+    void *context)
+{
+  return ui_config_save((ui_config_field_t)(uintptr_t)context, text,
+      message, size);
+}
+
 void ui_config_editor_open(ui_config_field_t field,
     lv_obj_t *return_screen)
 {
@@ -159,8 +173,8 @@ void ui_config_editor_open(ui_config_field_t field,
     .hint = fields[field].hint,
     .submit_label = "Save and restart",
     .max_length = SETTINGS_URL_SIZE - 1,
-    .submit = save,
-    .context = (void *)&fields[field],
+    .submit = submit,
+    .context = (void *)(uintptr_t)field,
   };
 
   ui_text_entry_open(&config, return_screen);

@@ -11,6 +11,7 @@ idf_component_register(
         "ui_settings.c"
         "ui_config_editor.c"
         "ui_text_entry.c"
+        "ui_player_picker.c"
         "lms.c"
         "artwork.c"
         "inter_bold_28.c"
