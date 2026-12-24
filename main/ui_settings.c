@@ -18,6 +18,7 @@
 #include "ui_config_editor.h"
 #include "ui_player_picker.h"
 #include "ui_theme.h"
+#include "ui_wifi_picker.h"
 #include "wifi.h"
 
 #define REFRESH_MS 500
@@ -29,7 +30,7 @@
 #define KEY_WIDTH 160
 #define VALUE_WIDTH (CONTENT_WIDTH - KEY_WIDTH)
 #define EDIT_WIDTH 88
-#define SELECT_WIDTH 200
+#define ACTION_WIDTH 200
 
 typedef enum {
   CATEGORY_NETWORK,
@@ -158,10 +159,7 @@ static void refresh_network(void)
   wifi_get_info(&info);
 
   if (info.has_rssi) {
-    const char *quality = info.rssi >= -60 ? "Good"
-      : info.rssi >= -75 ? "Fair" : "Weak";
-
-    snprintf(signal, sizeof(signal), "%d dBm (%s)", info.rssi, quality);
+    ui_signal_text(signal, sizeof(signal), info.rssi);
   }
 
   set_value(ROW_WIFI_STATUS,
@@ -299,11 +297,10 @@ static void select_category(category_t category)
   lv_label_set_text(heading, title);
   refresh();
 
-  if (category == CATEGORY_AZURACAST || category == CATEGORY_PLAYER ||
-      category == CATEGORY_DISPLAY) {
-    lv_obj_add_flag(read_only, LV_OBJ_FLAG_HIDDEN);
-  } else {
+  if (category == CATEGORY_ABOUT) {
     lv_obj_clear_flag(read_only, LV_OBJ_FLAG_HIDDEN);
+  } else {
+    lv_obj_add_flag(read_only, LV_OBJ_FLAG_HIDDEN);
   }
 }
 
@@ -348,6 +345,11 @@ static void edit_clicked_cb(lv_event_t *event)
 static void select_player_clicked_cb(lv_event_t *event)
 {
   ui_player_picker_open(settings_screen);
+}
+
+static void change_network_clicked_cb(lv_event_t *event)
+{
+  ui_wifi_picker_open(settings_screen);
 }
 
 static void back_clicked_cb(lv_event_t *event)
@@ -450,6 +452,22 @@ static void make_editable(lv_obj_t *value, ui_config_field_t field)
       LV_EVENT_CLICKED, (void *)(uintptr_t)field);
 }
 
+/* A wide button below a page's rows */
+static void create_action(lv_obj_t *page, const char *text,
+    lv_event_cb_t clicked)
+{
+  /* A transparent holder, to space the button from the rows */
+  lv_obj_t *action = lv_obj_create(page);
+  lv_obj_remove_style_all(action);
+  lv_obj_set_size(action, CONTENT_WIDTH, UI_TOUCH_MIN + UI_SPACE_4);
+  lv_obj_clear_flag(action, LV_OBJ_FLAG_SCROLLABLE);
+
+  lv_obj_t *button = ui_button_create(action, text, false);
+  lv_obj_set_width(button, ACTION_WIDTH);
+  lv_obj_align(button, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+  lv_obj_add_event_cb(button, clicked, LV_EVENT_CLICKED, NULL);
+}
+
 /* One button matrix, to save the internal RAM of a button each */
 static void create_sleep_controls(lv_obj_t *page)
 {
@@ -518,17 +536,10 @@ static void create_content(void)
   make_editable(values[ROW_SERVER_URL], UI_CONFIG_AZURACAST_URL);
   make_editable(values[ROW_LMS_URL], UI_CONFIG_LMS_URL);
 
-  /* A transparent holder, to space the button from the rows */
-  lv_obj_t *action = lv_obj_create(pages[CATEGORY_PLAYER]);
-  lv_obj_remove_style_all(action);
-  lv_obj_set_size(action, CONTENT_WIDTH, UI_TOUCH_MIN + UI_SPACE_4);
-  lv_obj_clear_flag(action, LV_OBJ_FLAG_SCROLLABLE);
-
-  lv_obj_t *select = ui_button_create(action, "Select player", false);
-  lv_obj_set_width(select, SELECT_WIDTH);
-  lv_obj_align(select, LV_ALIGN_BOTTOM_LEFT, 0, 0);
-  lv_obj_add_event_cb(select,
-      select_player_clicked_cb, LV_EVENT_CLICKED, NULL);
+  create_action(pages[CATEGORY_NETWORK], "Change network",
+      change_network_clicked_cb);
+  create_action(pages[CATEGORY_PLAYER], "Select player",
+      select_player_clicked_cb);
 
   create_sleep_controls(pages[CATEGORY_DISPLAY]);
 }

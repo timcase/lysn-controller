@@ -2,9 +2,13 @@
 #define LYSN_UI_COMPONENTS_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include "lvgl.h"
 
 /* Building blocks shared by the screens. LVGL thread only. */
+
+/* For example "-55 dBm (Good)" */
+void ui_signal_text(char *out, size_t size, int rssi);
 
 /* Give a screen the dark, non-scrolling canvas */
 void ui_style_screen(lv_obj_t *screen);

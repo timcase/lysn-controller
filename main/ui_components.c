@@ -1,6 +1,16 @@
 #include "ui_components.h"
 #include "ui_theme.h"
 
+#include <stdio.h>
+
+void ui_signal_text(char *out, size_t size, int rssi)
+{
+  const char *quality = rssi >= -60 ? "Good"
+    : rssi >= -75 ? "Fair" : "Weak";
+
+  snprintf(out, size, "%d dBm (%s)", rssi, quality);
+}
+
 void ui_style_screen(lv_obj_t *screen)
 {
   lv_obj_set_style_bg_color(screen, UI_COLOR_CANVAS, 0);

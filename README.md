@@ -12,6 +12,7 @@ plays them on a Lyrion Music Server (LMS) player.
 - Shows when Wi-Fi or LMS is unavailable
 - Settings screens: network, AzuraCast, player, display and device
   information. Open them with the gear button.
+- Choose the Wi-Fi network and enter its password on the device
 - Edit the AzuraCast and LMS server URLs on the device
 - Choose which LMS player to control on the device
 - Turn the screen off after a while without a touch
@@ -46,6 +47,23 @@ Point the controller at your own servers by editing these defaults in
 | `DEFAULT_AZURACAST_URL` | AzuraCast      |
 | `DEFAULT_LMS_URL`       | LMS            |
 
+To change the Wi-Fi network on the device, open Settings, choose Network,
+and tap **Change network**. Pick a network from the list, or tap **Hidden
+network** and type its name. Enter the password, which stays masked until you
+tap **Show**, then tap **Save and restart**. This works while Wi-Fi is down,
+so a wrong password can be corrected without a USB cable. A saved network is
+used even if it fails to connect; the controller does not fall back to
+`wifi_credentials.h`.
+
+Open, WPA2 and WPA3 personal networks on 2.4 GHz are supported. WEP, WPA
+only, OWE and enterprise networks are listed but can't be chosen. Names with
+characters outside Latin script may show as boxes, and a hidden network's
+name can only be typed in ASCII.
+
+The password is stored unencrypted in NVS: anyone with USB access to the
+board can read it from flash, and saving a new one does not securely erase
+the old. Flash and NVS encryption are not enabled.
+
 To change a server on the device, open Settings, choose AzuraCast or Player,
 and tap **Edit**. **Save and restart** stores the address and reboots;
 **Cancel** changes nothing. The address is checked for form only, so you can
@@ -62,8 +80,7 @@ and playback carry on while it sleeps. The board's backlight can't be dimmed,
 so there is no brightness setting.
 
 The controller reads its settings from NVS at startup. A saved value
-overrides its default. The LMS address must start with `http://`. Other
-settings can't be edited on the device yet.
+overrides its default. The LMS address must start with `http://`.
 
 ## Build and flash
 

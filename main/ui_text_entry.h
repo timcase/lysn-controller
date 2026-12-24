@@ -6,24 +6,32 @@
 #include "lvgl.h"
 
 /*
- * A full screen, single line text editor with a URL keyboard. LVGL
- * thread only. The screen and its widgets exist only while it is open.
+ * A full screen editor with up to two single line fields, plain text
+ * and a masked password, and a keyboard. With neither field it only
+ * asks for confirmation. LVGL thread only. The screen and its widgets
+ * exist only while it is open.
  */
 
 typedef struct {
   const char *title;
-  const char *text;         /* initial contents, copied */
+  const char *text;         /* initial contents, copied; NULL = none */
+  const char *placeholder;  /* shown while the text is empty */
   const char *hint;         /* shown until there is an error */
   const char *submit_label;
   uint32_t max_length;
+  bool password;            /* add a password field, never prefilled */
+  uint32_t password_max_length;
+  bool full_keyboard;       /* all of printable ASCII, not URL keys */
   /*
-   * Called with the entered text. Write what to tell the user into
-   * message. Returning true locks the editor, which then stays open
-   * until the caller restarts the device; false lets the user retry.
-   * title, hint and submit_label must outlive the editor.
+   * Called with the entered text, "" without that field, and password,
+   * NULL without one; both are valid during the call only. Write what
+   * to tell the user into message. Returning true locks the editor,
+   * which then stays open until the caller restarts the device; false
+   * lets the user retry. title, placeholder, hint and submit_label
+   * must outlive the editor.
    */
-  bool (*submit)(const char *text, char *message, size_t size,
-      void *context);
+  bool (*submit)(const char *text, const char *password,
+      char *message, size_t size, void *context);
   void *context;
 } ui_text_entry_config_t;
 

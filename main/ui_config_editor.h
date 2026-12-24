@@ -26,6 +26,13 @@ typedef enum {
 bool ui_config_save(ui_config_field_t field, const char *value,
     char *message, size_t size);
 
+/*
+ * As ui_config_save(), for the Wi-Fi network. An empty password means
+ * an open network.
+ */
+bool ui_config_save_wifi(const char *ssid, const char *password,
+    char *message, size_t size);
+
 /* return_screen is loaded on cancel and must never be deleted */
 void ui_config_editor_open(ui_config_field_t field,
     lv_obj_t *return_screen);
