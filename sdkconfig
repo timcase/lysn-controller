@@ -642,7 +642,7 @@ CONFIG_EXAMPLE_LVGL_PORT_ROTATION_DEGREE=0
 # LYSN firmware updates
 #
 # CONFIG_LYSN_NO_COMPILED_CREDENTIALS is not set
-CONFIG_LYSN_UPDATE_MANIFEST_URL=""
+CONFIG_LYSN_UPDATE_MANIFEST_URL="https://updates.controller.lysn.bar/waveshare-4.3b/manifest.json"
 # CONFIG_LYSN_OTA_TEST_HOOK is not set
 # end of LYSN firmware updates
 

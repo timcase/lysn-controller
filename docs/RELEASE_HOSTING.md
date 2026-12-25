@@ -1,7 +1,7 @@
 # Production release hosting requirements
 
-Nothing here is set up. These are the requirements a host must meet before
-`CONFIG_LYSN_UPDATE_MANIFEST_URL` is set in a release build.
+The manifest is served from `updates.controller.lysn.bar` and images from
+GitHub Releases. Whatever hosts them must meet these requirements.
 
 ## Server
 

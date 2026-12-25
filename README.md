@@ -18,7 +18,7 @@ plays them on a Lyrion Music Server (LMS) player.
 - Choose which LMS player to control on the device
 - Turn the screen off after a while without a touch
 - Install signed [firmware updates](docs/OTA.md) from the screen, with
-  rollback (no release host yet)
+  rollback
 
 ## Requirements
 

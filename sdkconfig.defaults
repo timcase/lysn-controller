@@ -52,4 +52,4 @@ CONFIG_SECURE_BOOT_SIGNING_KEY="secure_boot_signing_key.pem"
 # The event task had as little as 480 of 2304 bytes to spare
 CONFIG_ESP_SYSTEM_EVENT_TASK_STACK_SIZE=4096
 # Update server for the on-screen check; empty disables it
-CONFIG_LYSN_UPDATE_MANIFEST_URL=""
+CONFIG_LYSN_UPDATE_MANIFEST_URL="https://updates.controller.lysn.bar/waveshare-4.3b/manifest.json"

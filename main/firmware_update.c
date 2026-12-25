@@ -263,6 +263,8 @@ static firmware_result_t download(const firmware_source_t *source,
         .url = release->url,
         .keep_alive_enable = true,
         .buffer_size = 4096,
+        /* GitHub redirects to a signed URL of about 900 bytes */
+        .buffer_size_tx = 2048,
     };
     set_tls(&http, source->ca_pem);
 

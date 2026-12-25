@@ -3,7 +3,7 @@
 The firmware can install a signed release over HTTPS into its spare
 application slot, and return to the previous one if the new one fails to
 start. Updates are started by hand on the screen. Nothing checks or installs
-on its own, and there is no hosted release yet; see
+on its own, See
 [release hosting](RELEASE_HOSTING.md).
 
 ## Updating from the screen
@@ -22,7 +22,7 @@ Restart, factory reset and saving a setting that restarts are refused during
 an install and while new firmware is still being accepted.
 
 The server is compiled in as `CONFIG_LYSN_UPDATE_MANIFEST_URL`, checked
-against the public CA bundle. It is empty by default, which disables the
+against the public CA bundle. An empty value disables the
 check button.
 
 ## Flash layout
@@ -97,23 +97,24 @@ Use `idf.py flash`, not `app-flash`, from then on: `app-flash` writes only
 
 ## Releases
 
-Published images must not contain Wi-Fi credentials. Set the version in
-`version.txt` (`MAJOR.MINOR.PATCH`), then build apart from the development
-build:
+Images are published to [GitHub Releases][releases]. The manifest is served
+from `updates.controller.lysn.bar`, a static Cloudflare Worker in `updates/`,
+so the images can move without stranding installed controllers. Published
+images must not contain Wi-Fi credentials.
+
+Set the version in `version.txt` (`MAJOR.MINOR.PATCH`), commit and push.
+Then, with the ESP-IDF environment loaded and `gh` signed in and
+`cf auth login` done:
 
 ```sh
-sed '/CONFIG_LYSN_UPDATE_MANIFEST_URL/d' sdkconfig >/tmp/sdkconfig.release
-cat >>/tmp/sdkconfig.release <<'END'
-CONFIG_LYSN_NO_COMPILED_CREDENTIALS=y
-CONFIG_LYSN_UPDATE_MANIFEST_URL="https://HOST/PATH/manifest.json"
-END
-idf.py -B /tmp/lysn-release -D SDKCONFIG=/tmp/sdkconfig.release build
-tools/make_release.rb /tmp/lysn-release /tmp/sdkconfig.release \
-    https://HOST/PATH release
+tools/publish_release.rb build
+tools/publish_release.rb publish
 ```
 
-`make_release.rb` refuses builds with compiled credentials, the test hook or
-no update URL, and writes the image and `manifest.json`.
+Test the image on a board between the two. `publish` uploads it, checks the
+download, then deploys the manifest. Commit the manifest it writes.
+
+[releases]: https://github.com/timcase/lysn-controller/releases
 
 ## Manifest
 

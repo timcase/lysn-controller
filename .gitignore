@@ -7,3 +7,4 @@
 # Signing keys and release output
 *.pem
 /release/
+/updates/.cloudflare/
