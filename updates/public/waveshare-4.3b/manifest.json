@@ -1,0 +1,11 @@
+{
+  "format": 1,
+  "project": "lysn_controller",
+  "version": "0.3.1",
+  "hardware": "waveshare-esp32-s3-touch-lcd-4.3b",
+  "chip": "esp32s3",
+  "url": "https://github.com/timcase/lysn-controller/releases/download/v0.3.1/lysn_controller-0.3.1.bin",
+  "size": 1839104,
+  "sha256": "6caf5a6164268007716ed9842d50950842c2408b714a153134c92ac9527c9248",
+  "settings_schema": 1
+}
