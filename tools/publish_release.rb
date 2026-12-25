@@ -6,6 +6,8 @@
 #
 #   tools/publish_release.rb build      build into release/VERSION
 #   tools/publish_release.rb publish    upload it, then announce it
+#
+# If publish fails partway, run it again. Don't rebuild.
 
 require 'digest'
 require 'fileutils'
@@ -26,7 +28,9 @@ build = 'release/build'
 base = "https://github.com/#{REPO}/releases/download/#{tag}"
 
 def run(*command, **options)
-  system(*command, **options) || abort("Failed: #{command.join(' ')}")
+  return if system(*command, **options)
+
+  abort "Failed: #{command.grep(String).join(' ')}"
 end
 
 def capture(*command)
@@ -35,9 +39,12 @@ def capture(*command)
   text.strip
 end
 
-# What is released must be what is committed
+# What is released must be what is committed. A failed publish can leave
+# its manifest behind, which must not stop the next attempt.
 def require_clean
-  return if capture('git', 'status', '--porcelain').empty?
+  changes = capture('git', 'status', '--porcelain', '--', '.',
+                    ":(exclude)updates/public/#{BOARD}")
+  return if changes.empty?
 
   abort 'Refusing: commit your changes first'
 end
@@ -75,9 +82,15 @@ when ['publish']
     manifest['url'].start_with?("#{base}/")
 
   image = "#{out}/#{File.basename(manifest['url'])}"
-  # Fails if the release exists, so an image is never replaced
-  run('gh', 'release', 'create', tag, image, '--repo', REPO,
-      '--target', commit, '--title', tag, '--notes', "Firmware #{version}")
+  # An existing release is from an earlier attempt. Its image is never
+  # replaced: it has to match this build, which is checked below.
+  if system('gh', 'release', 'view', tag, '--repo', REPO,
+            out: File::NULL, err: File::NULL)
+    puts "Release #{tag} already exists"
+  else
+    run('gh', 'release', 'create', tag, image, '--repo', REPO,
+        '--target', commit, '--title', tag, '--notes', "Firmware #{version}")
+  end
   abort 'Uploaded image differs' unless
     Digest::SHA256.hexdigest(download(manifest['url'])) == manifest['sha256']
 

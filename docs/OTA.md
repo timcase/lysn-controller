@@ -111,8 +111,52 @@ tools/publish_release.rb build
 tools/publish_release.rb publish
 ```
 
-Test the image on a board between the two. `publish` uploads it, checks the
-download, then deploys the manifest. Commit the manifest it writes.
+`publish` uploads the image, checks the download, then deploys the
+manifest. Commit and push the manifest it writes.
+
+### Testing before publishing
+
+Between `build` and `publish`, flash the release build over USB:
+
+```sh
+idf.py -B release/build -D SDKCONFIG=release/build/sdkconfig \
+    -p PORT flash monitor
+```
+
+It has no compiled credentials, so use a board with Wi-Fi already saved.
+This tests the firmware, not the download. To test that too, put the
+previous release back with a development build, then after publishing,
+update from the screen:
+
+```sh
+git fetch --tags
+git checkout vPREVIOUS
+idf.py -p PORT flash
+git checkout main
+```
+
+### If publishing fails
+
+Fix the cause and run `publish` again. It reuses a GitHub release that
+already exists, as long as the image matches the build. Don't run `build`
+again: if the new image differs, `publish` refuses it, and you need a new
+version.
+
+### Withdrawing a release
+
+Put the previous manifest back and deploy it. Find its commit with
+`git log updates/public/waveshare-4.3b/manifest.json`, then:
+
+```sh
+git checkout COMMIT -- updates/public/waveshare-4.3b/manifest.json
+(cd updates && env -u CLOUDFLARE_API_TOKEN cf deploy ./public)
+git commit -m 'Withdraw firmware X.Y.Z'
+git push
+```
+
+If there is no previous manifest, `git rm` the current one instead; checks
+then fail with a network error. Controllers that already installed the
+release won't downgrade, so publish a fixed, higher version.
 
 [releases]: https://github.com/timcase/lysn-controller/releases
 
